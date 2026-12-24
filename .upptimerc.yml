@@ -37,9 +37,10 @@ sites:
 status-website:
   cname: status.hofstad.net
   # Egen kopi i assets/: hofstad.net lar ikke andre domener vise ikonet sitt (Cross-Origin-Resource-Policy).
-  logoUrl: /favicon.svg
-  faviconSvg: /favicon.svg
-  favicon: /favicon.svg
+  # Hele adressen, fordi bygget ellers prøver å hente filen før den er kopiert inn, og stopper.
+  logoUrl: https://status.hofstad.net/favicon.svg
+  faviconSvg: https://status.hofstad.net/favicon.svg
+  favicon: https://status.hofstad.net/favicon.svg
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
   introMessage: "Oppetid og svartider for siden og flyloggen, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
