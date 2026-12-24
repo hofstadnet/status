@@ -53,6 +53,14 @@ jobs:
           GH_PAT: ${{ steps.app.outputs.token }}
           SECRETS_CONTEXT: "{}"
 
+      # Upptime merker alltid sidene som engelske. Teksten er norsk, og skjermlesere velger uttale etter språket (WCAG 3.1.1).
+      - name: Norsk som språk på sidene
+        run: |
+          set -euo pipefail
+          out=site/status-page/__sapper__/export
+          find "$out" -name '*.html' -exec sed -i -E 's/<html lang="?en"?>/<html lang="nb">/' {} +
+          grep -q '<html lang="nb">' "$out/index.html" || echo "::warning::Fant ikke språkmerkingen på statussiden"
+
       - name: Publiser statussiden (branchen gh-pages)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
