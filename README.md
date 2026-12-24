@@ -58,6 +58,12 @@ Upptime committer rett til `main` med appens token, så appen står i unntakslis
   `status.hofstad.net`, _Enforce HTTPS_.
 - Cloudflare DNS: `status.hofstad.net` er en CNAME til `hofstadnet.github.io` (bare DNS, uten proxy).
 
+## Tilpasninger av statussiden
+
+- Siden merkes som norsk (`lang="nb"`) i `site.yml` før den publiseres. Upptime har ikke noe valg for språket.
+- Feltet der Upptime ber besøkende om et GitHub-token når GitHub avviser for mange forespørsler, er skjult med `css` i
+  `.upptimerc.yml`.
+
 ## Avvik fra retningslinjene
 
 | Regel                                              | Avvik                                                                                                | Grunn                                                                                                                  |

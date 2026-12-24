@@ -32,6 +32,10 @@ status-website:
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
   introMessage: "Oppetid og svartider for siden og flyloggen, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
+  # Når GitHub avviser for mange forespørsler, ber Upptime den besøkende lime inn et GitHub-token. Feltet og lenken til
+  # GitHubs veiledning skjules, så siden bare ber om å prøve igjen om litt. «:has» treffer bare skjemaet for tokenet,
+  # ikke valget av periode på forsiden.
+  css: 'form:has(.submit-button), a[href*="creating-a-personal-access-token"] { display: none; }'
   navbar:
     - title: Status
       href: /
