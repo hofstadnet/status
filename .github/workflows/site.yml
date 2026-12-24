@@ -61,6 +61,10 @@ jobs:
           find "$out" -name '*.html' -exec sed -i -E 's/<html lang="?en"?>/<html lang="nb">/' {} +
           grep -q '<html lang="nb">' "$out/index.html" || echo "::warning::Fant ikke språkmerkingen på statussiden"
 
+      # GitHub Pages kan ikke sette hoder, så Content-Security-Policy legges i HTML-en. Etter alle andre endringer av filene.
+      - name: Legg inn Content-Security-Policy
+        run: node scripts/add-csp.mjs site/status-page/__sapper__/export
+
       - name: Publiser statussiden (branchen gh-pages)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
