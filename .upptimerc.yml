@@ -1,6 +1,7 @@
-# Oppetid og statusside for hofstad.net. Upptime sjekker adressene hvert 5. minutt med GitHub Actions,
-# åpner en issue når noe er nede og lukker den når det er oppe igjen. Statussiden publiseres til gh-pages
-# og vises på https://status.hofstad.net. Dokumentasjon: https://upptime.js.org/docs/configuration
+# Oppetid og statusside for hofstad.net. Upptime sjekker adressene med GitHub Actions (tidsplanen sier
+# hvert 5. minutt, men GitHub kjører den med timers mellomrom, se README), åpner en issue når noe er nede og
+# lukker den når det er oppe igjen. Statussiden publiseres til gh-pages og vises på https://status.hofstad.net.
+# Dokumentasjon: https://upptime.js.org/docs/configuration
 owner: hofstadnet
 repo: status
 
@@ -17,6 +18,12 @@ sites:
     url: https://hofstad.net/en/
   - name: RSS (engelsk)
     url: https://hofstad.net/en/rss.xml
+  - name: Flylogg
+    url: https://flights.hofstad.net/
+  # Den åpne helsesjekken: svarer 200 når Workeren og databasen svarer. Om de faste jobbene går, sjekkes av
+  # driftsvarsel.yml i hofstadnet/flights.
+  - name: Flylogg (API)
+    url: https://flights.hofstad.net/api/v1/health
 
 status-website:
   cname: status.hofstad.net
@@ -24,7 +31,7 @@ status-website:
   favicon: https://hofstad.net/favicon.svg
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
-  introMessage: "Oppetid og svartider for siden, sjekket hvert 5. minutt fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
+  introMessage: "Oppetid og svartider for siden og flyloggen, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
   navbar:
     - title: Status
       href: /
