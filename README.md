@@ -63,14 +63,16 @@ Upptime committer rett til `main` med appens token, så appen står i unntakslis
 - Siden merkes som norsk (`lang="nb"`) i `site.yml` før den publiseres. Upptime har ikke noe valg for språket.
 - Feltet der Upptime ber besøkende om et GitHub-token når GitHub avviser for mange forespørsler, er skjult med `css` i
   `.upptimerc.yml`.
+- Content-Security-Policy legges inn i HTML-filene av `scripts/add-csp.mjs` før publisering. Bare skriptene i bygget får
+  kjøre. Henter en ny Upptime-versjon noe fra et nytt sted, må adressen legges til der.
 
 ## Avvik fra retningslinjene
 
-| Regel                                              | Avvik                                                                                                | Grunn                                                                                                                  |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `persist-credentials: false` på `actions/checkout` | Jobbene som committer resultater, beholder appens token i checkouten (`zizmor: ignore[artipacked]`). | Upptime pusher selv. Tokenet varer én time og gjelder bare dette repoet.                                               |
-| Pull request for alle endringer i `main`           | Appen «HofstadNET Status» står i unntakslisten i regelsettet.                                        | Upptime committer resultatene hvert 5. minutt. Appen har bare Contents og Issues.                                      |
-| Sikkerhetshoder                                    | status.hofstad.net har ikke CSP eller de andre hodene.                                               | GitHub Pages kan ikke sette hoder. Siden er statisk, uten skjemaer, informasjonskapsler eller skript fra tredjeparter. |
+| Regel                                              | Avvik                                                                                                | Grunn                                                                                           |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `persist-credentials: false` på `actions/checkout` | Jobbene som committer resultater, beholder appens token i checkouten (`zizmor: ignore[artipacked]`). | Upptime pusher selv. Tokenet varer én time og gjelder bare dette repoet.                        |
+| Pull request for alle endringer i `main`           | Appen «HofstadNET Status» står i unntakslisten i regelsettet.                                        | Upptime committer resultatene hvert 5. minutt. Appen har bare Contents og Issues.               |
+| Sikkerhetshoder                                    | status.hofstad.net har CSP i HTML-en, men ikke `frame-ancestors`, HSTS og de andre hodene.           | GitHub Pages kan ikke sette hoder. Siden er statisk, uten innlogging eller informasjonskapsler. |
 
 ## Sikkerhet
 
