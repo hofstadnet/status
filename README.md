@@ -63,6 +63,9 @@ Upptime committer rett til `main` med appens token, så appen står i unntakslis
 - Siden merkes som norsk (`lang="nb"`) i `site.yml` før den publiseres. Upptime har ikke noe valg for språket.
 - Feltet der Upptime ber besøkende om et GitHub-token når GitHub avviser for mange forespørsler, er skjult med `css` i
   `.upptimerc.yml`.
+- Logoen og ikonene er en kopi av ikonet til hofstad.net i `assets/favicon.svg`. Da henter siden ikke ikoner fra
+  DuckDuckGo, som er standarden i Upptime.
+- Grafen bak teksten i kortene er tonet ned med `css`, så teksten kan leses i lys og mørk visning.
 - Content-Security-Policy legges inn i HTML-filene av `scripts/add-csp.mjs` før publisering. Bare skriptene i bygget får
   kjøre. Henter en ny Upptime-versjon noe fra et nytt sted, må adressen legges til der.
 
