@@ -28,7 +28,7 @@ export function addCsp(html) {
     "default-src 'none'",
     `script-src 'self' 'unsafe-eval' ${[...hashes].join(" ")}`.trim(),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https://hofstad.net https://raw.githubusercontent.com https://icons.duckduckgo.com data:",
+    "img-src 'self' https://raw.githubusercontent.com data:",
     "font-src 'self'",
     "connect-src 'self' https://api.github.com https://raw.githubusercontent.com",
     "manifest-src 'self'",

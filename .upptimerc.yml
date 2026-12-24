@@ -5,37 +5,53 @@
 owner: hofstadnet
 repo: status
 
+# «icon» er satt fordi Upptime ellers henter ikonene fra DuckDuckGo i nettleseren til den besøkende.
 sites:
   - name: hofstad.net
     url: https://hofstad.net/
+    icon: https://status.hofstad.net/favicon.svg
   - name: Flystatus (API)
     url: https://hofstad.net/api/status
+    icon: https://status.hofstad.net/favicon.svg
   - name: Søk
     url: https://hofstad.net/pagefind/pagefind.js
+    icon: https://status.hofstad.net/favicon.svg
   - name: RSS
     url: https://hofstad.net/rss.xml
+    icon: https://status.hofstad.net/favicon.svg
   - name: hofstad.net (engelsk)
     url: https://hofstad.net/en/
+    icon: https://status.hofstad.net/favicon.svg
   - name: RSS (engelsk)
     url: https://hofstad.net/en/rss.xml
+    icon: https://status.hofstad.net/favicon.svg
   - name: Flylogg
     url: https://flights.hofstad.net/
+    icon: https://status.hofstad.net/favicon.svg
   # Den åpne helsesjekken: svarer 200 når Workeren og databasen svarer. Om de faste jobbene går, sjekkes av
   # driftsvarsel.yml i hofstadnet/flights.
   - name: Flylogg (API)
     url: https://flights.hofstad.net/api/v1/health
+    icon: https://status.hofstad.net/favicon.svg
 
 status-website:
   cname: status.hofstad.net
-  logoUrl: https://hofstad.net/favicon.svg
-  favicon: https://hofstad.net/favicon.svg
+  # Egen kopi i assets/: hofstad.net lar ikke andre domener vise ikonet sitt (Cross-Origin-Resource-Policy).
+  logoUrl: /favicon.svg
+  faviconSvg: /favicon.svg
+  favicon: /favicon.svg
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
   introMessage: "Oppetid og svartider for siden og flyloggen, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
   # Når GitHub avviser for mange forespørsler, ber Upptime den besøkende lime inn et GitHub-token. Feltet og lenken til
   # GitHubs veiledning skjules, så siden bare ber om å prøve igjen om litt. «:has» treffer bare skjemaet for tokenet,
   # ikke valget av periode på forsiden.
-  css: 'form:has(.submit-button), a[href*="creating-a-personal-access-token"] { display: none; }'
+  # Grafen ligger bak teksten i kortene. Den tones ned mot kortfargen, så teksten kan leses i begge visninger (WCAG 1.4.3).
+  css: >-
+    form:has(.submit-button), a[href*="creating-a-personal-access-token"] { display: none; }
+    .live-status article.link.graph.graph {
+    background-image: linear-gradient(color-mix(in srgb, var(--card-background-color) 75%, transparent) 0 0), var(--background);
+    background-size: auto, contain; }
   navbar:
     - title: Status
       href: /
