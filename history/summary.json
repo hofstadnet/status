@@ -13,7 +13,7 @@
     "time": 142,
     "timeDay": 123,
     "timeWeek": 118,
-    "timeMonth": 140,
+    "timeMonth": 138,
     "timeYear": 142,
     "dailyMinutesDown": {}
   },
@@ -31,7 +31,7 @@
     "time": 667,
     "timeDay": 722,
     "timeWeek": 745,
-    "timeMonth": 667,
+    "timeMonth": 658,
     "timeYear": 667,
     "dailyMinutesDown": {}
   },
@@ -67,7 +67,7 @@
     "time": 104,
     "timeDay": 106,
     "timeWeek": 70,
-    "timeMonth": 106,
+    "timeMonth": 103,
     "timeYear": 104,
     "dailyMinutesDown": {}
   },
@@ -85,7 +85,7 @@
     "time": 80,
     "timeDay": 76,
     "timeWeek": 61,
-    "timeMonth": 79,
+    "timeMonth": 77,
     "timeYear": 80,
     "dailyMinutesDown": {}
   },
@@ -103,8 +103,44 @@
     "time": 91,
     "timeDay": 123,
     "timeWeek": 73,
-    "timeMonth": 94,
+    "timeMonth": 93,
     "timeYear": 91,
+    "dailyMinutesDown": {}
+  },
+  {
+    "name": "Flylogg",
+    "url": "https://flights.hofstad.net/",
+    "icon": "https://icons.duckduckgo.com/ip3/flights.hofstad.net.ico",
+    "slug": "flylogg",
+    "status": "up",
+    "uptime": "100.00%",
+    "uptimeDay": "100.00%",
+    "uptimeWeek": "100.00%",
+    "uptimeMonth": "100.00%",
+    "uptimeYear": "100.00%",
+    "time": 167,
+    "timeDay": 167,
+    "timeWeek": 167,
+    "timeMonth": 167,
+    "timeYear": 167,
+    "dailyMinutesDown": {}
+  },
+  {
+    "name": "Flylogg (API)",
+    "url": "https://flights.hofstad.net/api/v1/health",
+    "icon": "https://icons.duckduckgo.com/ip3/flights.hofstad.net.ico",
+    "slug": "flylogg-api",
+    "status": "up",
+    "uptime": "100.00%",
+    "uptimeDay": "100.00%",
+    "uptimeWeek": "100.00%",
+    "uptimeMonth": "100.00%",
+    "uptimeYear": "100.00%",
+    "time": 429,
+    "timeDay": 429,
+    "timeWeek": 429,
+    "timeMonth": 429,
+    "timeYear": 429,
     "dailyMinutesDown": {}
   }
 ]
