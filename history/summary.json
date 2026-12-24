@@ -2,7 +2,7 @@
   {
     "name": "hofstad.net",
     "url": "https://hofstad.net/",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "hofstad-net",
     "status": "up",
     "uptime": "100.00%",
@@ -20,7 +20,7 @@
   {
     "name": "Flystatus (API)",
     "url": "https://hofstad.net/api/status",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "flystatus-api",
     "status": "up",
     "uptime": "100.00%",
@@ -38,7 +38,7 @@
   {
     "name": "Søk",
     "url": "https://hofstad.net/pagefind/pagefind.js",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "sok",
     "status": "up",
     "uptime": "100.00%",
@@ -56,7 +56,7 @@
   {
     "name": "RSS",
     "url": "https://hofstad.net/rss.xml",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "rss",
     "status": "up",
     "uptime": "100.00%",
@@ -74,7 +74,7 @@
   {
     "name": "hofstad.net (engelsk)",
     "url": "https://hofstad.net/en/",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "hofstad-net-engelsk",
     "status": "up",
     "uptime": "100.00%",
@@ -92,7 +92,7 @@
   {
     "name": "RSS (engelsk)",
     "url": "https://hofstad.net/en/rss.xml",
-    "icon": "https://icons.duckduckgo.com/ip3/hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "rss-engelsk",
     "status": "up",
     "uptime": "100.00%",
@@ -110,7 +110,7 @@
   {
     "name": "Flylogg",
     "url": "https://flights.hofstad.net/",
-    "icon": "https://icons.duckduckgo.com/ip3/flights.hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "flylogg",
     "status": "up",
     "uptime": "100.00%",
@@ -128,7 +128,7 @@
   {
     "name": "Flylogg (API)",
     "url": "https://flights.hofstad.net/api/v1/health",
-    "icon": "https://icons.duckduckgo.com/ip3/flights.hofstad.net.ico",
+    "icon": "https://status.hofstad.net/favicon.svg",
     "slug": "flylogg-api",
     "status": "up",
     "uptime": "100.00%",
