@@ -15,7 +15,8 @@
   var NAME = 'hn_innlogget';
   var TRIED = 'hn_innlogging_forsokt';
   var DENIED = 'hn_ingen_tilgang';
-  var MONTH = 30 * 86400;
+  // Omtrent like lenge som økten i Access (24 t). Hintet fornyes hver gang en side ser at man er innlogget.
+  var DAY = 86400;
 
   function create(env) {
     var doc = env.document, loc = env.location, nav = env.navigator;
@@ -37,7 +38,7 @@
     var api = {
       has: function () { return String(doc.cookie || '').split(/;\s*/).indexOf(NAME + '=1') !== -1; },
       // Siden fikk svar fra API-et som innlogget: sett hintet for de andre sidene
-      signedIn: function () { write('1', MONTH); set(session, TRIED, null); set(local, DENIED, null); },
+      signedIn: function () { write('1', DAY); set(session, TRIED, null); set(local, DENIED, null); },
       // Innlogget, men uten tilgang her: ikke prøv automatisk på denne siden igjen. Hintet blir stående for de andre.
       denied: function () { set(session, TRIED, null); set(local, DENIED, '1'); },
       clear: function () { write('', 0); },

@@ -31,7 +31,7 @@ test('signedIn setter hintet på hele domenet, Secure og uten noe om personen', 
   const b = browser();
   b.sso.signedIn();
   assert.equal(b.jar.get('hn_innlogget'), '1');
-  assert.match(b.writes[0], /^hn_innlogget=1; Path=\/; Max-Age=2592000; SameSite=Lax; Secure; Domain=example\.invalid$/);
+  assert.match(b.writes[0], /^hn_innlogget=1; Path=\/; Max-Age=86400; SameSite=Lax; Secure; Domain=example\.invalid$/);
 });
 
 test('lokalt (localhost) uten Domain', () => {
