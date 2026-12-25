@@ -3,8 +3,11 @@
 
 import { GROUPS } from './upptime.js';
 
-/** Hvor gammelt sammendraget fra Upptime kan være før siden sier at sjekkene ikke går. Upptime går med timers mellomrom. */
+/** Hvor lenge siden sjekkene i Upptime kan ha gått før siden sier at de er gamle. GitHub kjører dem med 3–8 timers
+ * mellomrom, så grensen er 12 timer. */
 export const UPPTIME_STALE_MS = 12 * 3600 * 1000;
+/** Hvor gammel Workerens egen henting fra GitHub kan være (den går hvert 10. minutt). */
+export const FETCH_STALE_MS = 60 * 60 * 1000;
 
 const worst = (list) => (list.includes('down') ? 'down' : list.includes('degraded') ? 'degraded' : list.length ? 'up' : 'unknown');
 
@@ -20,12 +23,14 @@ export function openSummary(upptime, states, { now = Date.now(), reserveUrl } = 
     return { id: g.id, name: g.name, url: g.url, level, reach, health, checks: g.checks };
   });
   const levels = groups.map((g) => g.level);
+  const lastCheck = upptime?.value?.last_run || null;
   return {
     generated: new Date(now).toISOString(),
     overall: levels.includes('down') ? 'down' : levels.includes('degraded') ? 'degraded' : levels.includes('unknown') ? 'unknown' : 'up',
     upptime: {
       fetched: upptime ? new Date(upptime.at).toISOString() : null,
-      stale: !upptime || now - upptime.at > UPPTIME_STALE_MS,
+      last_check: lastCheck,
+      stale: !upptime || now - upptime.at > FETCH_STALE_MS || !lastCheck || now - Date.parse(lastCheck) > UPPTIME_STALE_MS,
       reserve_url: reserveUrl || null,
     },
     groups,

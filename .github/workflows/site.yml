@@ -1,4 +1,4 @@
-# Bygger og publiserer statussiden (status.hofstad.net) én gang i døgnet og når assets/ endres. Statusen på siden
+# Bygger og publiserer reservesiden (hofstadnet.github.io/status) én gang i døgnet og når assets/ eller oppsettet endres. Statusen på siden
 # hentes uansett i sanntid fra GitHub; dette bygger rammen og historikken.
 # Upptime-workflow, skrevet om for HofstadNET (README «Workflowene»): låste versjoner, miljøet «status» (bare main) og
 # GitHub-appen «HofstadNET Status» i stedet for et personlig token. Appens token varer én time og gjelder bare dette repoet.
@@ -8,7 +8,7 @@ name: Static Site CI
 on:
   push:
     branches: [main]
-    paths: ["assets/**"]
+    paths: ["assets/**", ".upptimerc.yml", ".github/workflows/site.yml"]
   schedule:
     - cron: "0 1 * * *"
   workflow_dispatch:

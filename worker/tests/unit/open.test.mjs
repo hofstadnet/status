@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupSites, lastUpdatedFrom, incidentsFrom } from '../../src/upptime.js';
+import { groupSites, lastUpdatedFrom, incidentsFrom, lastRunFrom } from '../../src/upptime.js';
 import { openSummary } from '../../src/open.js';
 import { okShare } from '../../src/store.js';
 
@@ -16,7 +16,7 @@ test('grupperer adressene etter vertsnavn og dropper ukjente', () => {
   assert.deepEqual(g.map((x) => x.id), ['hofstad', 'flights', 'wx']);
   assert.equal(g[0].checks.length, 1);
   assert.equal(g[0].checks[0].uptime.week, 99.5);
-  assert.equal(g[1].checks[0].checked, '2026-12-25T10:00:00.000Z');
+  assert.equal(g[1].checks[0].changed, '2026-12-25T10:00:00.000Z');
   assert.equal(g[2].checks.length, 0);
 });
 
@@ -38,7 +38,7 @@ test('hendelser bare fra issues merket status, uten pull requests', () => {
 
 test('den åpne oversikten viser bare nivåer, og stille tjenester som problem', () => {
   const now = Date.parse('2026-12-25T12:00:00Z');
-  const upptime = { at: now - 60000, value: { groups: groupSites(summary), incidents: [] } };
+  const upptime = { at: now - 60000, value: { groups: groupSites(summary), incidents: [], last_run: '2026-12-25T09:00:00Z' } };
   const s = openSummary(upptime, { flights: 'ok', wx: 'silent' }, { now, reserveUrl: 'https://example.invalid/' });
   const byId = Object.fromEntries(s.groups.map((g) => [g.id, g]));
   assert.equal(byId.hofstad.level, 'up');
@@ -62,4 +62,18 @@ test('andel i orden fra loggen, med stille perioder som feil', () => {
   // 0–10 min ok, 10–15 nede, 15–60 stille
   assert.equal(okShare(rows, 0, 60 * m), Math.round((10 / 60) * 1e4) / 1e4);
   assert.equal(okShare([], 0, 60 * m), 0);
+});
+
+test('sjekkene er gamle når siste kjøring i GitHub er over 12 timer gammel, selv om hentingen er fersk', () => {
+  const now = Date.parse('2026-12-25T20:00:00Z');
+  const fresh = { at: now - 60000, value: { groups: groupSites(summary), incidents: [], last_run: '2026-12-25T02:48:00Z' } };
+  assert.equal(openSummary(fresh, {}, { now }).upptime.stale, true);
+  assert.equal(openSummary({ ...fresh, value: { ...fresh.value, last_run: '2026-12-25T15:00:00Z' } }, {}, { now }).upptime.stale, false);
+  assert.equal(openSummary({ ...fresh, value: { ...fresh.value, last_run: null } }, {}, { now }).upptime.stale, true);
+});
+
+test('leser siste kjøring fra svaret til GitHub', () => {
+  assert.equal(lastRunFrom({ workflow_runs: [{ run_started_at: '2026-12-25T18:00:00Z' }] }), '2026-12-25T18:00:00.000Z');
+  assert.equal(lastRunFrom({ workflow_runs: [] }), null);
+  assert.equal(lastRunFrom(null), null);
 });
