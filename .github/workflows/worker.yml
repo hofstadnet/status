@@ -159,10 +159,12 @@ jobs:
           [ -n "$HOST" ] || { echo "::error::Fant ikke adressen på workers.dev i utskriften fra wrangler"; exit 1; }
           echo "Sjekker https://$HOST"
           echo "### Statussiden: https://$HOST" >> "$GITHUB_STEP_SUMMARY"
+          # Første publisering lager adressen (workers.dev eller domenet), som kan gi 404 eller ingen svar i et par
+          # minutter. Prøv i opptil fem minutter.
           code=000
           for i in $(seq 1 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/status.json" || true)
-            case "$code" in 000|52*) sleep 15 ;; *) break ;; esac
+            case "$code" in 000|404|52*) sleep 15 ;; *) break ;; esac
           done
           echo "/status.json: $code"
           [ "$code" = 200 ] || { echo "::error::Forventet 200 fra den åpne oversikten"; exit 1; }
