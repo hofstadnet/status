@@ -24,6 +24,9 @@ med en gang.
 | Flylogg (API)         | https://flights.hofstad.net/api/v1/health |
 | Været                 | https://wx.hofstad.net/                   |
 
+Flylogg (API) regnes som nede også når svaret ikke har `"ok":true`, altså når en fast jobb eller feilraten ikke er
+i orden (`__dangerous__body_down_if_text_missing`).
+
 Når en adresse ikke svarer, åpnes en issue i dette repoet, og GitHub varsler eier. Issuen lukkes når adressen
 svarer igjen. Historikken ligger i `history/`, svartidene i `api/` og grafene i `graphs/`.
 
