@@ -56,6 +56,10 @@ ha binding-en.
 
 ## Publisering og bytte av adresse
 
+Workeren publiseres og planen i `infra/` kjøres bare når siste endring i `worker/` og `.github/` kom fra en sammenslått
+pull request (jobben `origin`). Upptime-appen kan skrive rett til `main`, men det den skriver, publiseres aldri.
+`build` kjører på alle pull requests og er en påkrevd sjekk.
+
 1. Oppsett én gang: `powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1` (se
    [infra/README.md](infra/README.md)). `STATUS_HOSTNAME` settes til `status.hofstad.net`. Godkjenn apply i Actions →
    Worker infrastructure; da publiseres siden.

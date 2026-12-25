@@ -8,12 +8,15 @@ name: Worker
 #    Workeren tar STATUS_HOSTNAME som eget domene. Med repovariabelen STATUS_LIVE=false publiseres den bare på
 #    workers.dev, uten domene (før byttet og for å gå tilbake, se worker/README.md). Avansert er lukket der også:
 #    Workeren krever JWT fra Access selv.
+#  - origin: repoet har en app som kan skrive rett til main (Upptime). Før publiseringen sjekkes det at siste endring i
+#    worker/ og .github/ kom fra en sammenslått pull request, så en direkte push aldri blir publisert.
 # Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
+# build kjører på alle pull requests, fordi den er en påkrevd sjekk (github.json i hofstadnet/operations). En sjekk som
+# ikke kjører, ville stoppe pull requester som ikke rører worker/.
 on:
   pull_request:
     branches: [main]
-    paths: ['worker/**', '.github/workflows/worker.yml']
   push:
     branches: [main]
     paths: ['worker/**', '.github/workflows/worker.yml']
@@ -68,8 +71,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  origin:
+    if: >-
+      ${{ vars.DEPLOY_PAUSED != 'true' && vars.STATUS_HOSTNAME != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Siste endring i worker/ og .github/ kom fra en sammenslått pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        # Skriptet står her og ikke i en fil, fordi appen ikke kan endre arbeidsflytene, men kan endre andre filer.
+        run: |
+          sha=$(git log -1 --format=%H -- worker .github)
+          n=$(gh api "repos/$REPO/commits/$sha/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$sha\" and .base.ref == \"main\")] | length")
+          if [ "${n:-0}" -lt 1 ]; then
+            echo "::error::Siste endring i worker/ eller .github/ ($sha) kom ikke fra en sammenslått pull request. Ingenting publiseres."
+            exit 1
+          fi
+          echo "Siste endring ($sha) kom fra en sammenslått pull request."
+
   deploy:
-    needs: build
+    needs: [build, origin]
     if: >-
       ${{ vars.DEPLOY_PAUSED != 'true' && vars.STATUS_HOSTNAME != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
         github.ref == 'refs/heads/main' }}
