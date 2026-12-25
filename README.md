@@ -8,8 +8,8 @@ og kjører bare på GitHub Actions, Issues og Pages.
 ## Den nye felles statussiden
 
 [`worker/`](worker/README.md) er en ny statusside på Cloudflare som bygges ved siden av denne: en åpen oversikt fra
-resultatene til Upptime, og en innlogget del med rapportene wx og flights sender. Den tar over `status.hofstad.net`
-først når den er kontrollert og eieren har sagt ja. Upptime fortsetter som uavhengig sjekk og reserveside.
+resultatene til Upptime, og en innlogget del med rapportene wx og flights sender. Den publiseres først på workers.dev og
+tar over `status.hofstad.net` ved byttet i [worker/README.md](worker/README.md#publisering-og-bytte-av-adresse). Upptime fortsetter som uavhengig sjekk og reserveside.
 
 ## Hva som sjekkes
 

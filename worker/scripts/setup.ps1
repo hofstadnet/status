@@ -9,7 +9,8 @@
     1. Lager miljøene tofu-plan, cloudflare og production, som bare main kan bruke. cloudflare krever din godkjenning,
        så ingen endring i Cloudflare skjer før du har sett planen.
     2. Kopierer konto, Access-team, Google-innloggingen og bøtta for state fra repovariablene i hofstadnet/wx, og spør
-       om adressen (og om det som ikke fantes i wx).
+       setter STATUS_HOSTNAME til status.hofstad.net. Spør bare om det som ikke fantes i wx. DNS endres ikke: siden
+       publiseres på workers.dev til byttet (STATUS_LIVE, se worker/README.md).
     3. Lager passfrasen til state (TOFU_STATE_PASSPHRASE) hvis den mangler, legger den i begge infra-miljøene og
        viser den én gang, så du kan lagre den i passordbehandleren. Konsollen tømmes etterpå.
     4. Lager tokenene i Cloudflare fra infra/tokens.json og legger dem rett i hemmelighetene. Du lager bare et
@@ -125,7 +126,7 @@ function Read-Secret([string]$Prompt) {
 # De fire felles verdiene er de samme som i wx og kopieres derfra når de finnes (shared = $true). Bare adressen er ny.
 $vars = @(
   @{ name = 'CLOUDFLARE_ACCOUNT_ID'; shared = $true; help = 'Id-en til Cloudflare-kontoen (32 tegn, står i adressen i dashbordet)' },
-  @{ name = 'STATUS_HOSTNAME'; help = 'Adressen den nye siden skal svare på før byttet, f.eks. status-ny.eksempel.no (se worker/README.md)' },
+  @{ name = 'STATUS_HOSTNAME'; value = 'status.hofstad.net'; help = 'Adressen siden skal ta over' },
   @{ name = 'ACCESS_TEAM_DOMAIN'; shared = $true; help = 'Access-teamet, <navn>.cloudflareaccess.com (samme som Flylogg)' },
   @{ name = 'GOOGLE_IDP_ID'; shared = $true; help = 'Id-en til Google-innloggingen i Access (Zero Trust → Settings → Authentication)' },
   @{ name = 'TOFU_STATE_BUCKET'; shared = $true; help = 'R2-bøtta der state ligger (samme som flights)' }
@@ -141,6 +142,7 @@ foreach ($v in $vars) {
     $fromWx = gh variable get $v.name --repo $SharedFrom 2>$null
     if ($LASTEXITCODE -eq 0 -and "$fromWx".Trim()) { $value = "$fromWx".Trim(); Write-Host "  $($v.name) kopiert fra $SharedFrom." }
   }
+  if (-not $value -and $v.value) { $value = $v.value; Write-Host "  $($v.name) = $value." }
   if (-not $value) { $value = (Read-Host "  $($v.name): $($v.help)").Trim() }
   if (-not $value) { throw "$($v.name) kan ikke være tom." }
   gh variable set $v.name --repo $Repo --body $value | Out-Null

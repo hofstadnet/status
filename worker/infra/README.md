@@ -20,7 +20,7 @@ kjøres på nytt. Miljøet `status` til Upptime røres ikke.
 
 ```
 gh auth login
-pwsh -File worker/scripts/setup.ps1
+powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1
 ```
 
 Oppstartstokenet `status-bootstrap` lager du selv (Manage Account → Account API Tokens → Create Token → Custom token,
@@ -37,5 +37,6 @@ utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagre
 Andre hemmeligheter: `TOFU_STATE_PASSPHRASE` (lages av skriptet, lagre den i passordbehandleren) og `OWNER_EMAIL` i
 `production`. Bare eieren slipper inn i Avansert; skal andre inn senere, styres det fra tilgangslisten i Flylogg, som i
 wx. Repovariabler: `CLOUDFLARE_ACCOUNT_ID`, `ACCESS_TEAM_DOMAIN`, `GOOGLE_IDP_ID` og `TOFU_STATE_BUCKET` kopieres fra
-hofstadnet/wx (`-SharedFrom`), `STATUS_HOSTNAME` spør skriptet om, og det setter `TOFU_ENABLED`. Står miljøer og variabler i
+hofstadnet/wx (`-SharedFrom`), og skriptet setter `STATUS_HOSTNAME=status.hofstad.net` og `TOFU_ENABLED`.
+`STATUS_LIVE` settes først ved byttet (../README.md). Står miljøer og variabler i
 `github.json` i hofstadnet/operations, legges de inn der også.

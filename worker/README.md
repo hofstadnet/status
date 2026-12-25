@@ -52,12 +52,21 @@ ha binding-en.
 
 ## Publisering og bytte av adresse
 
-1. Oppsett én gang: `pwsh -File worker/scripts/setup.ps1` (se [infra/README.md](infra/README.md)). Sett
-   `STATUS_HOSTNAME` til en midlertidig adresse, for eksempel `status-ny.<domenet>`, så dagens side står urørt.
-2. Godkjenn apply i Actions → Worker infrastructure. Deretter publiserer `worker.yml` siden.
-3. Legg binding-en `STATUS` inn i wx og flights.
-4. Når den nye siden er kontrollert og eieren har sagt ja, byttes adressen i en egen pull request:
-   - `cname` fjernes fra `.upptimerc.yml`, så Upptime-siden serveres på https://hofstadnet.github.io/status/.
-   - CNAME-oppføringen for `status` til GitHub Pages slettes i Cloudflare, og `STATUS_HOSTNAME` settes til
-     `status.hofstad.net`. Kjør infra og publiseringen på nytt; Workeren lager selv oppføringen for domenet.
-   - Den midlertidige adressen fjernes etterpå.
+1. Oppsett én gang: `powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1` (se
+   [infra/README.md](infra/README.md)). `STATUS_HOSTNAME` settes til `status.hofstad.net`. Godkjenn apply i Actions →
+   Worker infrastructure; da publiseres siden.
+2. **Før byttet** (repovariabelen `STATUS_LIVE` er ikke `true`) publiseres siden bare på `*.workers.dev`, uten eget
+   domene. Adressen står i oppsummeringen av publiseringen. Dagens Upptime-side på status.hofstad.net er urørt.
+   Avansert er lukket også der, fordi Workeren selv krever JWT fra Access, og Access står bare foran domenet.
+3. Binding-en `STATUS` legges inn i wx og flights.
+4. **Byttet** (bare oppføringen for `status` endres, ikke annet DNS):
+   1. Slå sammen pull requesten som tar `cname` ut av `.upptimerc.yml` og flytter ikonet til
+      `https://hofstadnet.github.io/status/`. Upptime-siden finnes da på https://hofstadnet.github.io/status/.
+   2. Slett CNAME-oppføringen `status` → `hofstadnet.github.io` i Cloudflare. Den er lagt inn for hånd, ikke i kode.
+      Så lenge den finnes, kan ikke Workeren ta adressen som eget domene, og publiseringen feiler.
+   3. Sett `STATUS_LIVE=true` og kjør Worker → Run workflow på `main`. Workeren lager selv oppføringen og sertifikatet.
+      Nedetiden er tiden mellom punkt 2 og 3, vanligvis et par minutter.
+   4. Upptime sjekker fortsatt alle adressene fra GitHub. Den nye siden får en egen sjekk i `.upptimerc.yml`.
+5. **Tilbake:** fjern domenet fra Workeren (Workers → hofstadnet-status → Settings → Domains), legg inn CNAME
+   `status` → `hofstadnet.github.io` igjen (bare DNS, uten proxy), sett `STATUS_LIVE=false` og rull tilbake
+   pull requesten fra punkt 4.1.

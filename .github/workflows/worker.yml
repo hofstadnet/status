@@ -3,9 +3,11 @@ name: Worker
 # Den nye felles statussiden i worker/ (Cloudflare Worker). Upptime-arbeidsflytene er ikke berørt.
 #  - build: signaturene på npm-pakkene, enhetstester og Workeren pakket uten å publisere. På main lastes den pakkede
 #    Workeren opp, så publiseringen bruker nøyaktig det som ble testet.
-#  - deploy: publiserer til adressen i repovariabelen STATUS_HOSTNAME, i miljøet «production», bare fra main.
-#    Hemmelighetene kommer fra miljøet og sendes til wrangler på stdin. Står repovariabelen DEPLOY_PAUSED til «true»,
-#    eller mangler STATUS_HOSTNAME, publiseres ingenting.
+#  - deploy: publiserer i miljøet «production», bare fra main. Hemmelighetene kommer fra miljøet og sendes til wrangler
+#    på stdin. Står repovariabelen DEPLOY_PAUSED til «true», eller mangler STATUS_HOSTNAME, publiseres ingenting.
+#    Før byttet (STATUS_LIVE er ikke «true») publiseres siden bare på workers.dev, uten eget domene, så dagens side på
+#    STATUS_HOSTNAME står urørt. Avansert er lukket der også: Workeren krever JWT fra Access selv. Med STATUS_LIVE=true
+#    tar Workeren adressen som eget domene (se worker/README.md, «Bytte av adresse»).
 # Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
 on:
@@ -104,6 +106,7 @@ jobs:
           CF_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           HOST: ${{ vars.STATUS_HOSTNAME }}
+          LIVE: ${{ vars.STATUS_LIVE }}
         run: |
           set -uo pipefail
           api() { printf 'Authorization: Bearer %s\n' "$CF_READ" | curl -sf --max-time 20 -H @- "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/$1"; }
@@ -113,6 +116,12 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "aud=$aud" >> "$GITHUB_OUTPUT"
             node -e 'const f="wrangler.jsonc",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("00000000-0000-0000-0000-000000000000",process.argv[1]).replace("status.example.invalid",process.argv[2]))' "$db" "$HOST"
+            # Før byttet: bare workers.dev, uten domene
+            if [ "$LIVE" != "true" ]; then
+              node -e 'const f="wrangler.jsonc",fs=require("fs");let s=fs.readFileSync(f,"utf8");s=s.replace(/"routes": \[[^\]]*\],/,"").replace("\"workers_dev\": false","\"workers_dev\": true");fs.writeFileSync(f,s)'
+              grep -q '"workers_dev": true' wrangler.jsonc && ! grep -q '"routes"' wrangler.jsonc || { echo "::error::Fikk ikke tatt bort domenet før byttet"; exit 1; }
+              echo "Før byttet: publiseres bare på workers.dev."
+            fi
             echo "Database og Access-app funnet."
           else
             echo "::error::Fant ikke databasen hofstadnet-status eller Access-appen for $HOST. Kjør Worker infrastructure først (worker/infra/README.md)."
@@ -122,6 +131,7 @@ jobs:
       # Hemmelighetene legges inn i samme versjon som koden, fra miljøet hver gang. De sendes på stdin, aldri som
       # argumenter eller filer, og skrives aldri til logg.
       - name: Publiser
+        id: publish
         if: steps.ids.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
@@ -132,14 +142,23 @@ jobs:
         run: |
           set -o pipefail
           node -e 'const e=process.env; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL}))' \
-            | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
+            | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin | tee deploy.txt
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.txt | head -n1 || true)
+          echo "dev_url=$url" >> "$GITHUB_OUTPUT"
 
-      # Oversikten skal være åpen, og den avanserte delen skal stoppes av Access uten innlogging.
+      # Oversikten skal være åpen, og den avanserte delen skal stoppes uten innlogging (av Access på domenet, av Workeren
+      # på workers.dev).
       - name: Røyktest
         if: steps.ids.outputs.ready == 'true'
         env:
-          HOST: ${{ vars.STATUS_HOSTNAME }}
+          LIVE: ${{ vars.STATUS_LIVE }}
+          DOMAIN: ${{ vars.STATUS_HOSTNAME }}
+          DEV_URL: ${{ steps.publish.outputs.dev_url }}
         run: |
+          if [ "$LIVE" = "true" ]; then HOST="$DOMAIN"; else HOST="${DEV_URL#https://}"; fi
+          [ -n "$HOST" ] || { echo "::error::Fant ikke adressen på workers.dev i utskriften fra wrangler"; exit 1; }
+          echo "Sjekker https://$HOST"
+          echo "### Statussiden: https://$HOST" >> "$GITHUB_STEP_SUMMARY"
           code=000
           for i in $(seq 1 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/status.json" || true)
