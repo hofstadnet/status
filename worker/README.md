@@ -6,6 +6,9 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
   eller «stille» per tjeneste. Samme tall som alt er åpne i repoet, ingenting mer.
 - **Avansert** (bak innlogging, bare eieren, `OWNER_EMAIL`): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
   sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
+- **Felles innlogging:** er man innlogget på Flylogg eller værsiden, logger «Avansert» inn selv med én tur innom
+  `/api/login` (hintet `hn_innlogget` fra `public/sso.js`, beslutning 0028 i Flylogg). Hintet gir aldri tilgang, ett
+  forsøk per fane, og «Logg ut» fjerner det. Samme fil og test ligger i flights og wx.
 
 Designet og toppfeltet er kopiert fra wx (som igjen følger Flylogg og hofstad.net). Mørk visning er standard.
 
