@@ -1,7 +1,8 @@
 // Den felles statussiden for hofstad.net.
 //
 // - fetch: den åpne oversikten (/status.json og public/) og den innloggede delen under /api/ bak Access.
-// - scheduled: henter resultatene fra Upptime hvert 10. minutt (src/upptime.js) og rydder loggen en gang i døgnet.
+// - scheduled: hvert 5. minutt sjekker Workeren de åpne adressene selv (src/probe.js), henter resultatene fra
+//   Upptime hvert 10. minutt (src/upptime.js) og rydder loggene en gang i døgnet.
 // - StatusIngest: RPC for wx og flights over service binding. De sender en rapport (src/contract.js) med noen
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
@@ -11,7 +12,8 @@ import { userFor } from './access.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
-import { saveReport, reports, states, trimLog, getKv, putKv } from './store.js';
+import { runProbes, trimProbes } from './probe.js';
+import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
 const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -25,8 +27,8 @@ let openCache = { at: 0, body: null };
 async function openStatus(env) {
   const now = Date.now();
   if (openCache.body && now - openCache.at < 30 * 1000) return openCache.body;
-  const [upptime, st] = await Promise.all([getKv(env.STATUS_DB, 'upptime'), states(env.STATUS_DB, services(env), now)]);
-  const body = JSON.stringify(openSummary(upptime, st, { now, reserveUrl: env.RESERVE_URL }));
+  const [upptime, probes, st] = await Promise.all([getKv(env.STATUS_DB, 'upptime'), getKv(env.STATUS_DB, 'probes'), states(env.STATUS_DB, services(env), now)]);
+  const body = JSON.stringify(openSummary(upptime, st, { now, reserveUrl: env.RESERVE_URL, probes }));
   openCache = { at: now, body };
   return body;
 }
@@ -68,6 +70,16 @@ export default {
     const hour = new Date(event.scheduledTime).getUTCHours();
     ctx.waitUntil((async () => {
       try {
+        await ensureSchema(env.STATUS_DB);
+        const { state } = await runProbes(env.STATUS_DB, { getKv, putKv });
+        const down = Object.entries(state).filter(([, s]) => s.fails > 0).map(([slug, s]) => `${slug}:${s.code}`);
+        console.log(JSON.stringify({ msg: 'sjekk', ok: down.length === 0, feil: down }));
+        openCache = { at: 0, body: null };
+      } catch (e) {
+        console.log(JSON.stringify({ msg: 'sjekk', ok: false, error: e?.name || 'Error' }));
+      }
+      // Upptime endrer seg sjelden, så det hentes hvert 10. minutt
+      if (minute % 10 < 5) { try {
         const old = await getKv(env.STATUS_DB, 'upptime');
         const fresh = await fetchUpptime(env.UPPTIME_REPO || 'hofstadnet/status');
         // Feilet oppslaget av hendelsene, beholdes de fra forrige gang
@@ -77,8 +89,8 @@ export default {
         console.log(JSON.stringify({ msg: 'upptime', ok: true }));
       } catch (e) {
         console.log(JSON.stringify({ msg: 'upptime', ok: false, error: e?.name || 'Error' }));
-      }
-      if (hour === 3 && minute < 10) await trimLog(env.STATUS_DB);
+      } }
+      if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }
     })());
   },
 };

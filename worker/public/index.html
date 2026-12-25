@@ -51,8 +51,8 @@
       <p id="updated" class="updated"></p>
       <h2>Hendelser</h2>
       <ul id="incidents" class="incidents"></ul>
-      <p class="note">Adressene sjekkes fra GitHub Actions med noen timers mellomrom, uavhengig av Cloudflare, som sidene
-        kjører på. «Drift» er det tjenesten selv melder hvert 5. minutt, og «stille» betyr at den ikke har meldt på over
+      <p class="note">Adressene sjekkes hvert 5. minutt fra Cloudflare, og en adresse er nede først etter to feil på rad.
+        GitHub Actions sjekker de samme adressene utenfra med noen timers mellomrom. «Drift» er det tjenesten selv melder hvert 5. minutt, og «stille» betyr at den ikke har meldt på over
         15 minutter. Er denne siden borte, finnes <a id="reserve" href="https://hofstadnet.github.io/status/">reservesiden på GitHub</a>.</p>
     </section>
     <section id="advanced" hidden aria-labelledby="adv-title">

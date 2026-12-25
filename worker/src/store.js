@@ -3,7 +3,8 @@
 //
 // - reports: siste rapport per tjeneste (renset av src/contract.js) og når den kom.
 // - report_log: tilstanden ved hver rapport i 30 dager, til oppetiden i den innloggede delen.
-// - app_kv: det åpne sammendraget fra Upptime (src/upptime.js).
+// - probe_hour, probe_day: Workerens egne sjekker per time (8 dager) og per døgn (400 dager), src/probe.js.
+// - app_kv: det åpne sammendraget fra Upptime (src/upptime.js) og fra de egne sjekkene (probe_state, probes).
 
 import { shownState } from './contract.js';
 
@@ -20,6 +21,8 @@ export function ensureSchema(db) {
     await db.batch([
       db.prepare('CREATE TABLE IF NOT EXISTS reports (service TEXT PRIMARY KEY, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL)'),
       db.prepare('CREATE TABLE IF NOT EXISTS report_log (service TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (service, received))'),
+      db.prepare('CREATE TABLE IF NOT EXISTS probe_hour (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
+      db.prepare('CREATE TABLE IF NOT EXISTS probe_day (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
       db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
     ]);
     await addColumn(db, 'reports', 'version', 'TEXT');

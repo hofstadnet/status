@@ -92,7 +92,9 @@ function groupCard(g) {
       const dot = el('span', `dot ${c.status}`);
       dot.setAttribute('aria-hidden', 'true');
       li.append(dot, el('span', 'c-name', `${c.name}: ${REACH[c.status] || 'Ukjent'}`), el('span', 'num', pct(c.uptime.month)), el('span', 'num', msText(c.time_ms.week)));
-      li.title = c.changed ? `Status sist endret ${when(c.changed)}` : '';
+      const tip = [c.changed ? `${REACH[c.status] || 'Ukjent'} siden ${when(c.changed)}` : '', c.source === 'cloudflare' ? 'Oppetid 30 d og svartid 7 d fra sjekken hvert 5. minutt' : 'Tall fra sjekken på GitHub'];
+      if (c.outside) tip.push(`Utenfra (GitHub): ${REACH[c.outside.status] || 'Ukjent'}, ${pct(c.outside.uptime?.month)}`);
+      li.title = tip.filter(Boolean).join('. ');
       ul.append(li);
     }
     card.append(ul);
@@ -123,12 +125,14 @@ async function showOverview() {
   const items = s.incidents.length ? s.incidents.map(incidentRow) : [el('li', 'quiet', 'Ingen hendelser.')];
   $('#incidents').replaceChildren(...items);
   if (s.upptime.reserve_url) { $('#reserve').href = s.upptime.reserve_url; document.querySelectorAll('.reserve-link').forEach((a) => { a.href = s.upptime.reserve_url; }); }
-  $('#updated').textContent = s.upptime.last_check
-    ? `Sist sjekket fra GitHub ${ago(s.upptime.last_check)}. «Drift» oppdateres hvert 5. minutt, og siden hvert minutt mens den er åpen.`
-    : 'Har ikke fått tidspunktet for siste sjekk fra GitHub ennå.';
+  const own = s.probes?.last && !s.probes.stale ? `Sjekket ${ago(s.probes.last)}, hvert 5. minutt.` : '';
+  const outside = s.upptime.last_check ? `Sjekk utenfra (GitHub) ${ago(s.upptime.last_check)}.` : '';
+  $('#updated').textContent = `${own} ${outside} «Drift» kommer fra sidene selv hvert 5. minutt, og siden oppdateres hvert minutt mens den er åpen.`.trim();
+  // Varsel bare når de egne sjekkene har stoppet. Da vises tallene fra GitHub, som kan være flere timer gamle.
+  const stale = s.probes ? s.probes.stale : s.upptime.stale;
   const off = $('#offline');
-  off.hidden = !s.upptime.stale;
-  off.textContent = s.upptime.stale ? 'Sjekkene fra GitHub har ikke gått på over 12 timer. Oppe/nede kan være gammelt.' : '';
+  off.hidden = !stale;
+  off.textContent = stale ? 'De faste sjekkene har ikke gått de siste 15 minuttene. Oppe/nede kan være gammelt.' : '';
 }
 
 // ---- Avansert ----

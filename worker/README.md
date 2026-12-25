@@ -2,8 +2,9 @@
 
 Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker ved siden av Upptime. Den har to deler:
 
-- **Oversikt** (åpen): oppe/nede, oppetid, svartid og hendelser fra Upptime i dette repoet, og «i orden», «problem»
-  eller «stille» per tjeneste. Samme tall som alt er åpne i repoet, ingenting mer.
+- **Oversikt** (åpen): oppe/nede, oppetid og svartid fra Workerens egen sjekk hvert 5. minutt, hendelser fra Upptime i
+  dette repoet, og «i orden», «problem» eller «stille» per tjeneste. Bare de åpne adressene som også står i
+  `.upptimerc.yml`, ingenting mer.
 - **Avansert** (bak innlogging, bare eieren, `OWNER_EMAIL`): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
   sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
 - **Felles innlogging:** er man innlogget på Flylogg eller værsiden, logger «Avansert» inn selv med én tur innom
@@ -17,16 +18,22 @@ Hofstad.NET i menyen og bunnteksten. Mørk visning er standard.
 
 ```
 Upptime (GitHub Actions) ── history/summary.json, issues ──► Workeren henter hvert 10. min ─┐
+Workeren ── fetch mot de åpne adressene (src/probe.js), hvert 5. min ───────────────────────┤
 wx, flights ── StatusIngest.report() over service binding, hvert 5. min ───────────────────┤
                                                                                              ▼
                                          D1 «hofstadnet-status»  ──►  /status.json (åpen) og /api/v1/services (Access)
 ```
 
-- **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og aldri sidene. Sidene sender
-  selv. `/status.json` mellomlagres i 30 sekunder.
+- **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og de åpne adressene (9 stk.)
+  hvert 5. minutt. Sidene sender driftsrapporten selv. `/status.json` mellomlagres i 30 sekunder.
+- **Egen sjekk:** GitHub kjører Upptime bare med timers mellomrom, så Workeren sjekker de samme adressene selv. En
+  adresse er nede først etter to feil på rad (svar over 399, feil innhold eller ingen svar på 10 sekunder). Tallene
+  lagres per time (8 dager) og per døgn (400 dager) i D1. Upptime-tallene vises i tipset på hver adresse. Har den
+  egne sjekken stoppet i 15 minutter, brukes tallene fra Upptime og siden sier fra. Sidene er Workers på egne domener
+  eller Pages i samme sone, og kan hentes med `fetch` herfra (det kan ikke Workers på ruter).
 - **Stillhet er feil:** uten rapport på 15 minutter vises tjenesten som «stille».
-- **Uavhengig sjekk:** Upptime fortsetter på GitHub Pages som reserveside, fordi en side på Cloudflare ikke kan melde
-  at Cloudflare er nede. Den nye siden lenker dit.
+- **Uavhengig sjekk:** Upptime fortsetter på GitHub Pages som reserveside og sjekk utenfra, fordi en side på
+  Cloudflare ikke kan melde at Cloudflare er nede. Den nye siden lenker dit.
 
 ## Kontrakten (`hofstadnet-status/1`)
 

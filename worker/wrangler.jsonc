@@ -25,8 +25,8 @@
     // database_id hentes av publiseringen (worker.yml)
     { "binding": "STATUS_DB", "database_name": "hofstadnet-status", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
-  // Henter fra Upptime hvert 10. minutt og rydder loggen en gang i døgnet
-  "triggers": { "crons": ["*/10 * * * *"] },
+  // Sjekker adressene hvert 5. minutt, henter fra Upptime hvert 10. og rydder loggene en gang i døgnet
+  "triggers": { "crons": ["*/5 * * * *"] },
   // Logger uten IP, nettleserinfo og adresser. invocation_logs og traces tar med hele adressen og er av.
   "observability": {
     "enabled": true,
