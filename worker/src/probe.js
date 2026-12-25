@@ -2,6 +2,9 @@
 // går bare med timers mellomrom, så denne gir oppe/nede og svartid til siden. Upptime beholdes som sjekk utenfra,
 // fordi denne Workeren ligger hos Cloudflare sammen med sidene.
 //
+// «Nede» bare når adressen ikke svarer eller gir feilkode, to ganger på rad. Svarer den, men melder feil (Flylogg sin
+// helsesjekk med "ok":false), er den «problem».
+//
 // Adressene er de samme som i .upptimerc.yml (testen i tests/unit/probe.test.mjs passer på det), med samme slug, så
 // tallene kan legges på samme rad. Statussiden selv sjekkes ikke herfra. Sidene i samme sone er Workers på egne
 // domener (custom domain) eller Pages, og de kan hentes med fetch fra en Worker i samme sone.
@@ -26,12 +29,13 @@ export const TARGETS = [
   { slug: 'hofstad-net-engelsk', name: 'hofstad.net (engelsk)', url: 'https://hofstad.net/en/' },
   { slug: 'rss-engelsk', name: 'RSS (engelsk)', url: 'https://hofstad.net/en/rss.xml' },
   { slug: 'flylogg', name: 'Flylogg', url: 'https://flights.hofstad.net/' },
-  // Som i Upptime: «ok» i svaret er false når en fast jobb eller feilraten ikke er i orden
+  // «ok» i svaret er false når en fast jobb eller feilraten ikke er i orden. Det gir «problem», ikke «nede»
   { slug: 'flylogg-api', name: 'Flylogg (API)', url: 'https://flights.hofstad.net/api/v1/health', expect: '"ok":true' },
   { slug: 'vaeret', name: 'Været', url: 'https://wx.hofstad.net/' },
 ];
 
-/** Én sjekk. Gir { ok, code, ms }. code er HTTP-status, 0 ved tidsavbrudd eller nettverksfeil. */
+/** Én sjekk. Gir { ok, warn, code, ms }. ok: siden svarer (2xx/3xx). warn: den svarer, men innholdet sier at noe
+ * er feil (expect mangler, som en jobb som har feilet). code er HTTP-status, 0 ved tidsavbrudd eller nettverksfeil. */
 export async function probeOne(t, { fetcher = fetch, now = () => Date.now() } = {}) {
   const start = now();
   try {
@@ -40,12 +44,13 @@ export async function probeOne(t, { fetcher = fetch, now = () => Date.now() } = 
       redirect: 'follow',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    let ok = r.status >= 200 && r.status < 400;
-    if (ok && t.expect) ok = (await r.text()).includes(t.expect);
+    const ok = r.status >= 200 && r.status < 400;
+    let warn = false;
+    if (ok && t.expect) warn = !(await r.text()).includes(t.expect);
     else await r.body?.cancel?.();
-    return { ok, code: r.status, ms: Math.max(0, Math.round(now() - start)) };
+    return { ok, warn, code: r.status, ms: Math.max(0, Math.round(now() - start)) };
   } catch {
-    return { ok: false, code: 0, ms: Math.max(0, Math.round(now() - start)) };
+    return { ok: false, warn: false, code: 0, ms: Math.max(0, Math.round(now() - start)) };
   }
 }
 
@@ -59,18 +64,20 @@ export function nextState(prev, results, at) {
     const fails = r.ok ? 0 : (p.fails || 0) + 1;
     out[t.slug] = {
       fails,
+      warn: !!(r.ok && r.warn),
       code: r.code,
       ms: r.ok ? r.ms : null,
       at,
       last_ok: r.ok ? at : (p.last_ok ?? null),
       // Når nåværende tilstand (oppe eller nede) begynte
-      since: p.since && p.at && statusOf(p) === statusOf({ fails }) ? p.since : at,
+      since: p.since && p.at && statusOf(p) === statusOf({ fails, warn: !!(r.ok && r.warn) }) ? p.since : at,
     };
   }
   return out;
 }
 
-export const statusOf = (s) => ((s?.fails || 0) >= FAILS_DOWN ? 'down' : 'up');
+/** Nede når den ikke svarer to ganger på rad. Problem når den svarer, men melder feil i innholdet. */
+export const statusOf = (s) => ((s?.fails || 0) >= FAILS_DOWN ? 'down' : s?.warn ? 'degraded' : 'up');
 
 const share = (n, ok) => (n > 0 ? Math.round((ok / n) * 1e4) / 100 : null);
 const avg = (n, sum) => (n > 0 ? Math.round(sum / n) : null);

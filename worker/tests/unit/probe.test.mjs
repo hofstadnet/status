@@ -24,8 +24,10 @@ test('probeOne: 2xx er i orden, 5xx og nettverksfeil er feil', async () => {
 
 test('probeOne: krever teksten når expect er satt', async () => {
   const t = { slug: 'x', url: 'https://example.invalid/h', expect: '"ok":true' };
-  assert.equal((await probeOne(t, { fetcher: async () => res(200, '{"ok":true}') })).ok, true);
-  assert.equal((await probeOne(t, { fetcher: async () => res(200, '{"ok":false}') })).ok, false);
+  const good = await probeOne(t, { fetcher: async () => res(200, '{"ok":true}') });
+  assert.deepEqual([good.ok, good.warn], [true, false]);
+  const job = await probeOne(t, { fetcher: async () => res(200, '{"ok":false}') });
+  assert.deepEqual([job.ok, job.warn], [true, true]);
 });
 
 test('nede først etter to feil på rad, og since følger tilstanden', () => {
@@ -46,6 +48,18 @@ test('nede først etter to feil på rad, og since følger tilstanden', () => {
   s = nextState(s, { [slug]: ok }, 4000);
   assert.equal(statusOf(s[slug]), 'up');
   assert.equal(s[slug].since, 4000);
+});
+
+test('svarer, men melder feil: problem, ikke nede', () => {
+  const slug = TARGETS[0].slug;
+  const warn = { ok: true, warn: true, code: 200, ms: 50 };
+  let s = nextState(null, { [slug]: warn }, 1000);
+  s = nextState(s, { [slug]: warn }, 2000);
+  assert.equal(statusOf(s[slug]), 'degraded');
+  assert.equal(s[slug].since, 1000);
+  s = nextState(s, { [slug]: { ok: true, warn: false, code: 200, ms: 50 } }, 3000);
+  assert.equal(statusOf(s[slug]), 'up');
+  assert.equal(s[slug].since, 3000);
 });
 
 test('rollup gir prosent og snittsvartid', () => {

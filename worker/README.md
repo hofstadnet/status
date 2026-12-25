@@ -28,7 +28,8 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
 - **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og de åpne adressene (9 stk.)
   hvert 5. minutt. Sidene sender driftsrapporten selv. `/status.json` mellomlagres i 30 sekunder.
 - **Egen sjekk:** GitHub kjører Upptime bare med timers mellomrom, så Workeren sjekker de samme adressene selv. En
-  adresse er nede først etter to feil på rad (svar over 399, feil innhold eller ingen svar på 10 sekunder). Tallene
+  adresse er nede først etter to feil på rad (svar over 399 eller ingen svar på 10 sekunder). Svarer den, men
+  melder feil i innholdet (helsesjekken til Flylogg med `"ok":false`), er den «problem». Tallene
   lagres per time (8 dager) og per døgn (400 dager) i D1. Upptime-tallene vises i tipset på hver adresse. Har den
   egne sjekken stoppet i 15 minutter, brukes tallene fra Upptime og siden sier fra. Sidene er Workers på egne domener
   eller Pages i samme sone, og kan hentes med `fetch` herfra (det kan ikke Workers på ruter).
