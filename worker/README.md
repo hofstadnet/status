@@ -11,7 +11,8 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
   forsøk per fane, og «Logg ut» fjerner det. Samme fil og test ligger i flights og wx.
 
 Designet og toppfeltet er kopiert fra wx (som igjen følger Flylogg og hofstad.net): eget ikon og navnet «Status» øverst,
-Hofstad.NET i menyen og bunnteksten. Mørk visning er standard.
+Hofstad.NET i menyen og bunnteksten. Bunnteksten lenker også til avsnittet Status på den felles personvernsiden
+(https://hofstad.net/personvern/#status). Mørk visning er standard.
 
 ## Slik henger det sammen
 
