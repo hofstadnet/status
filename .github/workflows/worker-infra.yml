@@ -6,6 +6,8 @@ name: Worker infrastructure
 #    hver mandag), i miljøet «tofu-plan»: lesetokenet til Cloudflare og et R2-token som bare kan lese state.
 #  - apply: gjennomfører den lagrede planen fra plan-jobben, etter godkjenning i miljøet «cloudflare». Skrivetokenet
 #    til Cloudflare og R2-tokenet som kan skrive state, ligger bare der.
+#  - origin: repoet har en app som kan skrive rett til main (Upptime). Før plan sjekkes det at siste endring i worker/
+#    og .github/ kom fra en sammenslått pull request, så kode fra en direkte push aldri kjøres med hemmelighetene.
 #  Begge miljøene tillater bare main, og repoet har ingen hemmeligheter. En branch eller pull request kan derfor
 #  verken lese state, se passfrasen eller endre Cloudflare.
 #  - drift: hver mandag kjøres planen mot Cloudflare, og jobben åpner eller lukker to issues. Ingenting endres automatisk.
@@ -74,9 +76,39 @@ jobs:
 
   # plan og apply kjører først når repovariabelen TOFU_ENABLED er «true», etter at nøklene er lagt inn.
   # Ikke på pull requests: miljøet tillater bare main.
+  origin:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.TOFU_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Siste endring i worker/ og .github/ kom fra en sammenslått pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        # Skriptet står her og ikke i en fil, fordi appen ikke kan endre arbeidsflytene, men kan endre andre filer.
+        run: |
+          sha=$(git log -1 --format=%H -- worker .github)
+          n=$(gh api "repos/$REPO/commits/$sha/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$sha\" and .base.ref == \"main\")] | length")
+          if [ "${n:-0}" -lt 1 ]; then
+            echo "::error::Siste endring i worker/ eller .github/ ($sha) kom ikke fra en sammenslått pull request. Ingenting publiseres."
+            exit 1
+          fi
+          echo "Siste endring ($sha) kom fra en sammenslått pull request."
+
   plan:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.TOFU_ENABLED == 'true'
-    needs: check
+    needs: [check, origin]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: tofu-plan
@@ -190,7 +222,7 @@ jobs:
 
   drift:
     if: github.event_name == 'schedule' && !cancelled()
-    needs: [check, plan]
+    needs: [check, origin, plan]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -200,6 +232,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       CHECK: ${{ needs.check.result }}
+      ORIGIN: ${{ needs.origin.result }}
       PLAN: ${{ needs.plan.result }}
       CHANGES: ${{ needs.plan.outputs.changes }}
     defaults:
@@ -235,7 +268,7 @@ jobs:
 
           # Den ukentlige sjekken selv. plan hoppes over når TOFU_ENABLED ikke er «true», og det er ingen feil.
           body=""
-          if [ "$CHECK" = "failure" ] || [ "$PLAN" = "failure" ]; then body="Den ukentlige sjekken av \`worker/infra/\` feilet (check: $CHECK, plan: $PLAN), så avvik i Cloudflare blir ikke oppdaget.
+          if [ "$CHECK" = "failure" ] || [ "$ORIGIN" = "failure" ] || [ "$PLAN" = "failure" ]; then body="Den ukentlige sjekken av \`worker/infra/\` feilet (check: $CHECK, origin: $ORIGIN, plan: $PLAN), så avvik i Cloudflare blir ikke oppdaget.
 
           Se loggen: $RUN_URL
 
