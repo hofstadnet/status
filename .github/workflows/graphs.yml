@@ -41,7 +41,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           persist-credentials: true # zizmor: ignore[artipacked]
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Node 20, ikke nyere: grafene tegnes med «canvas» 2.11.2 (via @upptime/graphs), som bare har ferdigbygde
           # versjoner til og med Node 21. Med Node 22 feiler tegningen uten feilmelding, og grafene blir ikke oppdatert.
