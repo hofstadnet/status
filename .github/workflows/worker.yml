@@ -10,6 +10,8 @@ name: Worker
 #    Workeren krever JWT fra Access selv.
 #  - origin: repoet har en app som kan skrive rett til main (Upptime). Før publiseringen sjekkes det at siste endring i
 #    worker/ og .github/ kom fra en sammenslått pull request, så en direkte push aldri blir publisert.
+#  - crosscheck: etter publiseringen sjekker skriptet i hofstadnet/operations at sidene virker sammen (forsidene,
+#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake.
 # Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
 # build kjører på alle pull requests, fordi den er en påkrevd sjekk (github.json i hofstadnet/operations). En sjekk som
@@ -206,3 +208,20 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/api/v1/services" || true)
           echo "/api/v1/services uten innlogging: $code"
           case "$code" in 302|401|403) ;; *) echo "::error::Forventet at Access stoppet forespørselen"; exit 1 ;; esac
+
+  # Samspillet mellom sidene etter publiseringen, uten innlogging og uten nøkler: skriptet i hofstadnet/operations
+  # (scripts/crosscheck.mjs --smoke, beskrevet i docs/ecosystem.md der). Egen jobb uten miljø og hemmeligheter.
+  crosscheck:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hofstadnet/operations
+          persist-credentials: false
+      - name: Sidene virker sammen
+        working-directory: .
+        run: node scripts/crosscheck.mjs --smoke
