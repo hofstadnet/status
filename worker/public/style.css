@@ -1,5 +1,5 @@
 /* Den felles statussiden, i samme familie som wx og Flylogg: farger, skrifter (Inter og Inter Tight), runde kort med
-   myk skygge, lyst toppfelt med mørk logo og limegrønn aksent. Grunnlaget er kopiert fra wx (public/style.css) og
+   myk skygge, statusikon og navnet øverst som Været og limegrønn aksent. Grunnlaget er kopiert fra wx (public/style.css) og
    skal holdes likt. Nivåene har farge, symbol og ord, så fargen aldri er eneste signal. Trykkflater på minst 44 px. */
 
 :root {
@@ -149,12 +149,12 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
    pille med lenker, runde knapper og bryteren for mørk/lys (mørk er standard). Hold dem like. */
 .top { position: sticky; top: 0; z-index: 1000; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px clamp(12px, 3vw, 32px); padding-top: max(10px, env(safe-area-inset-top)); background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--rule); }
-.brand { display: flex; align-items: center; gap: 12px; min-height: 44px; flex: none; color: var(--ink); text-decoration: none; }
-.brand img { display: block; width: auto; }
-.brand .logo-full { height: 40px; }
-.brand .logo-mark { height: 34px; display: none; }
-:root[data-theme="dark"] .brand .on-light, :root:not([data-theme="dark"]) .brand .on-dark { display: none; }
-.brand .svc { font: 700 19px/1 var(--display); letter-spacing: -.01em; padding-left: 12px; border-left: 1px solid var(--rule); }
+.brand { display: flex; align-items: center; gap: 10px; min-height: 44px; flex: none; color: var(--ink); text-decoration: none; }
+.brand .logo { width: 32px; height: 32px; border-radius: 10px; background: var(--marine, #12354A); display: grid; place-items: center; flex: none; }
+.brand .logo svg { width: 22px; height: 22px; fill: none; stroke: var(--lime, #C8F238); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="dark"] .brand .logo { background: var(--lime, #C8F238); }
+:root[data-theme="dark"] .brand .logo svg { stroke: #12354A; }
+.brand .svc { font: 800 21px/1 var(--display); letter-spacing: -.03em; }
 .nav { display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--rule); border-radius: 999px; min-width: 0; }
 .nav > a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px; color: var(--soft); font-size: 15px; text-decoration: none; white-space: nowrap; }
 .nav > a:hover { color: var(--ink); background: var(--hover); }
@@ -190,16 +190,12 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 500; }
 .menu-item:hover { background: var(--surface-3); }
 @media (max-width: 620px) {
-  .brand .svc { font-size: 17px; padding-left: 10px; }
-  .brand .logo-full { height: 32px; }
+  .brand .svc { font-size: 19px; }
   .nav > a { padding: 0 10px; font-size: 14.5px; }
 }
 @media (max-width: 480px) {
   .top { gap: 6px; padding-left: 10px; padding-right: 10px; }
   .brand { gap: 8px; }
-  .brand .logo-full { display: none !important; }
-  .brand .logo-mark { display: block; }
-  .brand .svc { border-left: 0; padding-left: 0; }
   .nav > a { padding: 0 9px; }
   .round { width: 32px; height: 32px; margin: 0 1px; }
   .mode { margin-left: 4px; }
