@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TARGETS, FAILS_DOWN, probeOne, nextState, statusOf, rollup } from '../../src/probe.js';
+import { TARGETS, FAILS_DOWN, MIN_LONG_N, probeOne, nextState, statusOf, rollup } from '../../src/probe.js';
 import { openSummary } from '../../src/open.js';
 
 test('adressene er de samme som i .upptimerc.yml, uten statussiden selv', () => {
@@ -60,6 +60,20 @@ test('svarer, men melder feil: problem, ikke nede', () => {
   s = nextState(s, { [slug]: { ok: true, warn: false, code: 200, ms: 50 } }, 3000);
   assert.equal(statusOf(s[slug]), 'up');
   assert.equal(s[slug].since, 3000);
+});
+
+test('omdirigering til en annen vert er problem, innen samme vert i orden', async () => {
+  const t = { slug: 'x', url: 'https://example.invalid/' };
+  const away = await probeOne(t, { fetcher: async () => new Response(null, { status: 302, headers: { Location: 'https://login.example.test/' } }) });
+  assert.deepEqual([away.ok, away.warn], [true, true]);
+  const same = await probeOne(t, { fetcher: async () => new Response(null, { status: 301, headers: { Location: '/en/' } }) });
+  assert.deepEqual([same.ok, same.warn], [true, false]);
+});
+
+test('måned og år vises ikke før det finnes et døgn med målinger', () => {
+  // Én feilet runde og tre i orden skal ikke gi 0 % for 30 d
+  assert.deepEqual(rollup([{ slug: 'a', n: 4, ok: 3, ms_sum: 300, ms_n: 3 }], MIN_LONG_N).a, { uptime: null, ms: null });
+  assert.equal(rollup([{ slug: 'a', n: MIN_LONG_N, ok: MIN_LONG_N - 1, ms_sum: 0, ms_n: 0 }], MIN_LONG_N).a.uptime, 99.65);
 });
 
 test('rollup gir prosent og snittsvartid', () => {
