@@ -22,3 +22,12 @@ __pycache__/
 *.key
 *.p12
 *.pfx
+
+# Workeren for den felles statussiden (worker/)
+worker/.state/
+worker/.wrangler/
+worker/public/vendor/
+worker/worker-bundle/
+**/.terraform/
+**/*.tfbackend
+worker/infra/plan.bin

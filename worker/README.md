@@ -1,0 +1,60 @@
+# Den felles statussiden (Worker)
+
+Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker ved siden av Upptime. Den har to deler:
+
+- **Oversikt** (åpen): oppe/nede, oppetid, svartid og hendelser fra Upptime i dette repoet, og «i orden», «problem»
+  eller «stille» per tjeneste. Samme tall som alt er åpne i repoet, ingenting mer.
+- **Avansert** (bak innlogging, bare eieren): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
+  sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
+
+Designet og toppfeltet er kopiert fra wx (som igjen følger Flylogg og hofstad.net). Mørk visning er standard.
+
+## Slik henger det sammen
+
+```
+Upptime (GitHub Actions) ── history/summary.json, issues ──► Workeren henter hvert 10. min ─┐
+wx, flights ── StatusIngest.report() over service binding, hvert 5. min ───────────────────┤
+                                                                                             ▼
+                                         D1 «hofstadnet-status»  ──►  /status.json (åpen) og /api/v1/services (Access)
+```
+
+- **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og aldri sidene. Sidene sender
+  selv. `/status.json` mellomlagres i 30 sekunder.
+- **Stillhet er feil:** uten rapport på 15 minutter vises tjenesten som «stille».
+- **Uavhengig sjekk:** Upptime fortsetter på GitHub Pages som reserveside, fordi en side på Cloudflare ikke kan melde
+  at Cloudflare er nede. Den nye siden lenker dit.
+
+## Kontrakten (`hofstadnet-status/1`)
+
+wx og flights har en service binding `STATUS` til Workeren `hofstadnet-status`, entrypoint `StatusIngest`, og kaller
+`report(snapshot)`. Svaret er `{ ok: true }` eller `{ ok: false, error }`. Skjemaet står i wx (`schema/status/v1.json`).
+`src/contract.js` bygger et nytt objekt av de kjente feltene og dropper resten:
+
+| Felt | Innhold |
+| --- | --- |
+| `schema`, `service`, `at`, `ok`, `state` | Obligatoriske. `service` må stå i `SERVICES` (wrangler.jsonc), `at` være under 6 timer gammel |
+| `version` | Heltall eller kort tekst |
+| `jobs`, `errors` | Korte faste id-er (a–z, 0–9, bindestrek) med tilstand fra en fast liste |
+| `sources`, `api_24h`, `slo_28d`, `backup`, `size` | Bare tall og tilstander |
+
+Aldri navn på kilder eller stasjoner, adresser eller feiltekst. Rapporter over 16 KB avvises.
+
+## Kommandoer
+
+| Kommando | Når |
+| --- | --- |
+| `npm ci` | Etter kloning og etter endringer i `package-lock.json` |
+| `npm run test:unit` | Etter endringer i `src/` |
+| `npm run dev` | Lokalt på http://localhost:4343/ (testbruker i `.dev.vars`: `DEV_USER`, `OWNER_EMAIL`) |
+
+## Publisering og bytte av adresse
+
+1. Oppsett én gang: `pwsh -File worker/scripts/setup.ps1` (se [infra/README.md](infra/README.md)). Sett
+   `STATUS_HOSTNAME` til en midlertidig adresse, for eksempel `status-ny.<domenet>`, så dagens side står urørt.
+2. Godkjenn apply i Actions → Worker infrastructure. Deretter publiserer `worker.yml` siden.
+3. Legg binding-en `STATUS` inn i wx og flights.
+4. Når den nye siden er kontrollert og eieren har sagt ja, byttes adressen i en egen pull request:
+   - `cname` fjernes fra `.upptimerc.yml`, så Upptime-siden serveres på https://hofstadnet.github.io/status/.
+   - CNAME-oppføringen for `status` til GitHub Pages slettes i Cloudflare, og `STATUS_HOSTNAME` settes til
+     `status.hofstad.net`. Kjør infra og publiseringen på nytt; Workeren lager selv oppføringen for domenet.
+   - Den midlertidige adressen fjernes etterpå.

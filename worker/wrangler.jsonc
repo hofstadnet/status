@@ -1,0 +1,36 @@
+// Den felles statussiden. Adressen, Access-teamet og database-id-en står ikke her: publiseringen (worker.yml) setter
+// dem fra repovariablene STATUS_HOSTNAME og ACCESS_TEAM_DOMAIN og fra Cloudflare.
+// Lokalt: npm run dev   ·   Publisering: jobben deploy i .github/workflows/worker.yml
+// D1-databasen og Access-appen lages av OpenTofu i infra/.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hofstadnet-status",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-21",
+  // Workeren først for API-et og det åpne sammendraget. Resten er statiske filer.
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/status.json"] },
+  "routes": [{ "pattern": "status.example.invalid", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "dev": { "ip": "127.0.0.1", "port": 4343, "local_protocol": "http", "host": "localhost" },
+  "vars": {
+    // Tjenestene som får sende rapporter (StatusIngest.report). Navnet må være likt «service» i rapporten.
+    "SERVICES": "flights,wx",
+    // Upptime i samme repo, som den åpne delen bygger på (src/upptime.js)
+    "UPPTIME_REPO": "hofstadnet/status",
+    // Reservesiden fra Upptime på GitHub Pages, som virker selv når Cloudflare ikke gjør det
+    "RESERVE_URL": "https://hofstadnet.github.io/status/"
+  },
+  "d1_databases": [
+    // database_id hentes av publiseringen (worker.yml)
+    { "binding": "STATUS_DB", "database_name": "hofstadnet-status", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  // Henter fra Upptime hvert 10. minutt og rydder loggen en gang i døgnet
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // Logger uten IP, nettleserinfo og adresser. invocation_logs og traces tar med hele adressen og er av.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },
+    "traces": { "enabled": false }
+  }
+}

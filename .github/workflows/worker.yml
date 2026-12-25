@@ -1,0 +1,153 @@
+name: Worker
+
+# Den nye felles statussiden i worker/ (Cloudflare Worker). Upptime-arbeidsflytene er ikke berørt.
+#  - build: signaturene på npm-pakkene, enhetstester og Workeren pakket uten å publisere. På main lastes den pakkede
+#    Workeren opp, så publiseringen bruker nøyaktig det som ble testet.
+#  - deploy: publiserer til adressen i repovariabelen STATUS_HOSTNAME, i miljøet «production», bare fra main.
+#    Hemmelighetene kommer fra miljøet og sendes til wrangler på stdin. Står repovariabelen DEPLOY_PAUSED til «true»,
+#    eller mangler STATUS_HOSTNAME, publiseres ingenting.
+# Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/worker.yml']
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/worker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    working-directory: worker
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: worker/.nvmrc
+
+      # Installerer nøyaktig det låsefilen sier, uten å kjøre installasjonsskript fra pakkene.
+      - run: npm ci --ignore-scripts
+
+      - name: Signaturer på npm-pakkene
+        run: |
+          for i in 1 2 3; do npm audit signatures && exit 0; sleep 15; done; exit 1
+
+      - name: Enhetstester
+        run: npm run test:unit
+
+      - name: Workeren kan pakkes
+        run: npx wrangler deploy --dry-run --outdir worker-bundle
+
+      # Skriftene kopieres ved publisering. Kjøres også her, så en feil i en pakke stoppes i pull requesten.
+      - name: Skriftene kan kopieres
+        run: node scripts/vendor.mjs
+
+      - if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker
+          path: worker/worker-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: >-
+      ${{ vars.DEPLOY_PAUSED != 'true' && vars.STATUS_HOSTNAME != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
+    steps:
+      # Bare for wrangler.jsonc, public/ og wrangler i låsefilen. Koden som publiseres, kommer fra build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: worker/.nvmrc
+
+      - run: npm ci --ignore-scripts
+
+      - run: node scripts/vendor.mjs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker
+          path: worker/worker-bundle
+
+      # Id-ene til databasen og Access-appen er ikke hemmelige, men lages først av infra. De hentes her med
+      # lesetokenet, så ingen trenger å lime dem inn etter apply.
+      - id: ids
+        name: Finn databasen og Access-appen
+        env:
+          CF_READ: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HOST: ${{ vars.STATUS_HOSTNAME }}
+        run: |
+          set -uo pipefail
+          api() { printf 'Authorization: Bearer %s\n' "$CF_READ" | curl -sf --max-time 20 -H @- "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/$1"; }
+          db=$(api "d1/database?name=hofstadnet-status" | jq -r '[.result[] | select(.name == "hofstadnet-status") | .uuid][0] // empty') || db=""
+          aud=$(api "access/apps" | jq -r --arg host "$HOST" '[.result[] | select(.domain == ($host + "/api")) | .aud][0] // empty') || aud=""
+          if [[ "$db" =~ ^[0-9a-f-]{36}$ ]] && [[ "$aud" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "aud=$aud" >> "$GITHUB_OUTPUT"
+            node -e 'const f="wrangler.jsonc",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("00000000-0000-0000-0000-000000000000",process.argv[1]).replace("status.example.invalid",process.argv[2]))' "$db" "$HOST"
+            echo "Database og Access-app funnet."
+          else
+            echo "::error::Fant ikke databasen hofstadnet-status eller Access-appen for $HOST. Kjør Worker infrastructure først (worker/infra/README.md)."
+            exit 1
+          fi
+
+      # Hemmelighetene legges inn i samme versjon som koden, fra miljøet hver gang. De sendes på stdin, aldri som
+      # argumenter eller filer, og skrives aldri til logg. ALLOWED_USERS blir «-» når secreten mangler.
+      - name: Publiser
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ steps.ids.outputs.aud }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          ALLOWED_USERS: ${{ secrets.ALLOWED_USERS }}
+        run: |
+          set -o pipefail
+          node -e 'const e=process.env; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL,ALLOWED_USERS:e.ALLOWED_USERS||"-"}))' \
+            | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
+
+      # Oversikten skal være åpen, og den avanserte delen skal stoppes av Access uten innlogging.
+      - name: Røyktest
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          HOST: ${{ vars.STATUS_HOSTNAME }}
+        run: |
+          code=000
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/status.json" || true)
+            case "$code" in 000|52*) sleep 15 ;; *) break ;; esac
+          done
+          echo "/status.json: $code"
+          [ "$code" = 200 ] || { echo "::error::Forventet 200 fra den åpne oversikten"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/api/v1/services" || true)
+          echo "/api/v1/services uten innlogging: $code"
+          case "$code" in 302|401|403) ;; *) echo "::error::Forventet at Access stoppet forespørselen"; exit 1 ;; esac
