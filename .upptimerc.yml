@@ -1,6 +1,7 @@
 # Oppetid og statusside for hofstad.net. Upptime sjekker adressene med GitHub Actions (tidsplanen sier
 # hvert 5. minutt, men GitHub kjører den med timers mellomrom, se README), åpner en issue når noe er nede og
-# lukker den når det er oppe igjen. Statussiden publiseres til gh-pages og vises på https://status.hofstad.net.
+# lukker den når det er oppe igjen. Siden publiseres til gh-pages og vises på https://hofstadnet.github.io/status/ som
+# reserve. status.hofstad.net er den nye statussiden i worker/, som bygger på resultatene herfra.
 # Dokumentasjon: https://upptime.js.org/docs/configuration
 owner: hofstadnet
 repo: status
@@ -9,43 +10,48 @@ repo: status
 sites:
   - name: hofstad.net
     url: https://hofstad.net/
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: Flystatus (API)
     url: https://hofstad.net/api/status
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: Søk
     url: https://hofstad.net/pagefind/pagefind.js
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: RSS
     url: https://hofstad.net/rss.xml
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: hofstad.net (engelsk)
     url: https://hofstad.net/en/
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: RSS (engelsk)
     url: https://hofstad.net/en/rss.xml
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   - name: Flylogg
     url: https://flights.hofstad.net/
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
   # Den åpne helsesjekken: svarer 200 når Workeren og databasen svarer, og «ok» i svaret er false når en fast jobb
   # eller feilraten ikke er i orden. Da vises den som nede her. driftsvarsel.yml i hofstadnet/flights varsler også.
   - name: Flylogg (API)
     url: https://flights.hofstad.net/api/v1/health
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
     __dangerous__body_down_if_text_missing: '"ok":true'
+  # Den nye statussiden (worker/). Den åpne oversikten svarer alltid med JSON når Workeren og databasen virker.
+  - name: Statussiden
+    url: https://status.hofstad.net/status.json
+    icon: https://hofstadnet.github.io/status/favicon.svg
   # Forsiden til værtjenesten er åpen. Dataene bak innloggingen sjekkes ikke herfra.
   - name: Været
     url: https://wx.hofstad.net/
-    icon: https://status.hofstad.net/favicon.svg
+    icon: https://hofstadnet.github.io/status/favicon.svg
 
 status-website:
-  cname: status.hofstad.net
+  # Uten eget domene: reservesiden ligger under repoets adresse på GitHub Pages
+  baseUrl: /status
   # Egen kopi i assets/: hofstad.net lar ikke andre domener vise ikonet sitt (Cross-Origin-Resource-Policy).
   # Hele adressen, fordi bygget ellers prøver å hente filen før den er kopiert inn, og stopper.
-  logoUrl: https://status.hofstad.net/favicon.svg
-  faviconSvg: https://status.hofstad.net/favicon.svg
-  favicon: https://status.hofstad.net/favicon.svg
+  logoUrl: https://hofstadnet.github.io/status/favicon.svg
+  faviconSvg: https://hofstadnet.github.io/status/favicon.svg
+  favicon: https://hofstadnet.github.io/status/favicon.svg
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
   introMessage: "Oppetid og svartider for siden, flyloggen og værsiden, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."

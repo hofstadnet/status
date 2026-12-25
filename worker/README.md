@@ -69,7 +69,7 @@ ha binding-en.
       Så lenge den finnes, kan ikke Workeren ta adressen som eget domene, og publiseringen feiler.
    3. Sett `STATUS_LIVE=true` og kjør Worker → Run workflow på `main`. Workeren lager selv oppføringen og sertifikatet.
       Nedetiden er tiden mellom punkt 2 og 3, vanligvis et par minutter.
-   4. Upptime sjekker fortsatt alle adressene fra GitHub. Den nye siden får en egen sjekk i `.upptimerc.yml`.
+   4. Upptime sjekker fortsatt alle adressene fra GitHub, også den nye siden (`Statussiden` i `.upptimerc.yml`).
 5. **Tilbake:** fjern domenet fra Workeren (Workers → hofstadnet-status → Settings → Domains), legg inn CNAME
    `status` → `hofstadnet.github.io` igjen (bare DNS, uten proxy), sett `STATUS_LIVE=false` og rull tilbake
    pull requesten fra punkt 4.1.
