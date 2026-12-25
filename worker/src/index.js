@@ -72,6 +72,7 @@ export default {
         const fresh = await fetchUpptime(env.UPPTIME_REPO || 'hofstadnet/status');
         // Feilet oppslaget av hendelsene, beholdes de fra forrige gang
         if (fresh.incidents == null) fresh.incidents = old?.value?.incidents || [];
+        if (fresh.last_run == null) fresh.last_run = old?.value?.last_run || null;
         await putKv(env.STATUS_DB, 'upptime', fresh);
         console.log(JSON.stringify({ msg: 'upptime', ok: true }));
       } catch (e) {

@@ -34,7 +34,8 @@ export function groupSites(summary, lastUpdated = {}) {
       status: UP.includes(s.status) ? s.status : 'down',
       uptime: { day: pct(s.uptimeDay), week: pct(s.uptimeWeek), month: pct(s.uptimeMonth), year: pct(s.uptimeYear) },
       time_ms: { day: ms(s.timeDay), week: ms(s.timeWeek), month: ms(s.timeMonth) },
-      checked: lastUpdated[s.slug] || null,
+      // Når statusen sist endret seg (lastUpdated i historikken), ikke når den sist ble sjekket
+      changed: lastUpdated[s.slug] || null,
     });
   }
   return groups;
@@ -62,6 +63,13 @@ export function incidentsFrom(issues) {
     }));
 }
 
+/** Tidspunktet for siste kjøring i svaret fra GitHub (workflow runs), eller null. */
+export function lastRunFrom(runs) {
+  const r = Array.isArray(runs?.workflow_runs) ? runs.workflow_runs[0] : null;
+  const t = Date.parse(r?.run_started_at || r?.created_at || '');
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
 /** Henter fra GitHub. repo er eier/navn. Kaster når sammendraget ikke kan hentes; resten er valgfritt. */
 export async function fetchUpptime(repo, { fetcher = fetch, userAgent = 'hofstadnet-status' } = {}) {
   const headers = { 'User-Agent': userAgent, Accept: 'application/json' };
@@ -84,5 +92,13 @@ export async function fetchUpptime(repo, { fetcher = fetch, userAgent = 'hofstad
     });
     if (i.ok) incidents = incidentsFrom(await i.json());
   } catch { /* hendelsene beholdes fra forrige gang */ }
-  return { groups: groupSites(summary, lastUpdated), incidents };
+  // Når sjekkene sist gikk: siste vellykkede kjøring av uptime.yml. GitHub kjører den med timers mellomrom.
+  let lastRun = null;
+  try {
+    const w = await fetcher(`https://api.github.com/repos/${repo}/actions/workflows/uptime.yml/runs?status=success&per_page=1`, {
+      headers: { ...headers, Accept: 'application/vnd.github+json' },
+    });
+    if (w.ok) lastRun = lastRunFrom(await w.json());
+  } catch { /* beholdes fra forrige gang */ }
+  return { groups: groupSites(summary, lastUpdated), incidents, last_run: lastRun };
 }
