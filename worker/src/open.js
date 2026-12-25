@@ -2,6 +2,7 @@
 // «stille» per tjeneste. Ingen jobber, kilder, tall fra API-et eller sikkerhetskopier: de er bare i /api/ bak innloggingen.
 
 import { GROUPS } from './upptime.js';
+import { TARGETS, PROBE_STALE_MS } from './probe.js';
 
 /** Hvor lenge siden sjekkene i Upptime kan ha gått før siden sier at de er gamle. GitHub kjører dem med 3–8 timers
  * mellomrom, så grensen er 12 timer. */
@@ -9,11 +10,29 @@ export const UPPTIME_STALE_MS = 12 * 3600 * 1000;
 /** Hvor gammel Workerens egen henting fra GitHub kan være (den går hvert 10. minutt). */
 export const FETCH_STALE_MS = 60 * 60 * 1000;
 
-const worst = (list) => (list.includes('down') ? 'down' : list.includes('degraded') ? 'degraded' : list.length ? 'up' : 'unknown');
+const worst = (list) => (list.includes('down') ? 'down' : list.includes('degraded') ? 'degraded' : list.includes('up') ? 'up' : 'unknown');
 
-/** Setter sammen det åpne svaret av Upptime-sammendraget (kan mangle) og tilstandene fra rapportene. */
-export function openSummary(upptime, states, { now = Date.now(), reserveUrl } = {}) {
-  const groups = (upptime?.value?.groups || GROUPS.map((g) => ({ ...g, checks: [] }))).map((g) => {
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return null; } };
+
+/** Adressene i gruppen: fra Upptime, med tallene fra Workerens egne sjekker når de er ferske. Tallene fra Upptime
+ * ligger da under «outside». Mangler Upptime, brukes listen i src/probe.js. */
+function mergeChecks(g, upChecks, probes, fresh) {
+  const host = GROUPS.find((x) => x.id === g.id)?.host;
+  const base = upChecks || TARGETS.filter((t) => hostOf(t.url) === host).map((t) => ({ name: t.name, slug: t.slug, url: t.url, status: 'unknown', uptime: {}, time_ms: {}, changed: null }));
+  return base.map((c) => {
+    const own = fresh ? probes?.checks?.[c.slug] : null;
+    if (!own) return { ...c, source: 'github' };
+    const outside = upChecks ? { status: c.status, uptime: c.uptime, time_ms: c.time_ms, changed: c.changed } : null;
+    return { name: c.name, slug: c.slug, url: c.url, status: own.status, uptime: own.uptime, time_ms: own.time_ms, changed: own.since, checked: own.checked, source: 'cloudflare', outside };
+  });
+}
+
+/** Setter sammen det åpne svaret av Upptime-sammendraget (kan mangle), Workerens egne sjekker (kan mangle) og
+ * tilstandene fra rapportene. */
+export function openSummary(upptime, states, { now = Date.now(), reserveUrl, probes = null } = {}) {
+  const fresh = !!probes && now - probes.at <= PROBE_STALE_MS;
+  const groups = (upptime?.value?.groups || GROUPS.map((g) => ({ ...g, checks: null }))).map((g0) => {
+    const g = { ...g0, checks: mergeChecks(g0, g0.checks, probes?.value, fresh) };
     const health = g.service ? (states[g.service] || 'silent') : null;
     const reach = worst(g.checks.map((c) => c.status));
     // Gruppen er nede når en adresse er nede, og har problem når tjenesten selv melder feil eller er stille
@@ -27,6 +46,10 @@ export function openSummary(upptime, states, { now = Date.now(), reserveUrl } = 
   return {
     generated: new Date(now).toISOString(),
     overall: levels.includes('down') ? 'down' : levels.includes('degraded') ? 'degraded' : levels.includes('unknown') ? 'unknown' : 'up',
+    probes: {
+      last: probes ? new Date(probes.at).toISOString() : null,
+      stale: !fresh,
+    },
     upptime: {
       fetched: upptime ? new Date(upptime.at).toISOString() : null,
       last_check: lastCheck,

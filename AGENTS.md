@@ -9,7 +9,8 @@ publiserer siden til GitHub Pages fra branchen `gh-pages`.
 
 ## Kommandoer
 
-Upptime har ikke noe lokalt bygg. Adressene som sjekkes, står i `.upptimerc.yml`.
+Upptime har ikke noe lokalt bygg. Adressene som sjekkes, står i `.upptimerc.yml`, og samme liste i `worker/src/probe.js`
+(testen i `worker/tests/unit/probe.test.mjs` stopper avvik).
 
 Den nye statussiden i `worker/` (Cloudflare Worker, se [worker/README.md](worker/README.md)):
 
