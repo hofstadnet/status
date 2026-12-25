@@ -1,6 +1,7 @@
 # Status for hofstad.net
 
-Oppetid og svartider for [hofstad.net](https://hofstad.net) og [Flylogg](https://flights.hofstad.net), med statusside på
+Oppetid og svartider for [hofstad.net](https://hofstad.net) og [Flylogg](https://flights.hofstad.net) og
+[Været](https://wx.hofstad.net), med statusside på
 **[status.hofstad.net](https://status.hofstad.net)**. Laget med [Upptime](https://upptime.js.org)
 og kjører bare på GitHub Actions, Issues og Pages.
 
@@ -11,16 +12,20 @@ ledig kapasitet, og hopper over resten. I praksis går sjekken med flere timers 
 bygger derfor på få målinger, og et kort avbrudd blir ikke alltid oppdaget. Kjør Uptime CI med «Run workflow» for svar
 med en gang.
 
-| Navn              | Adresse                                   |
-| ----------------- | ----------------------------------------- |
-| hofstad.net       | https://hofstad.net/                      |
-| Flystatus (API)   | https://hofstad.net/api/status            |
-| Søk               | https://hofstad.net/pagefind/pagefind.js  |
-| RSS               | https://hofstad.net/rss.xml               |
-| Forside (engelsk) | https://hofstad.net/en/                   |
-| RSS (engelsk)     | https://hofstad.net/en/rss.xml            |
-| Flylogg           | https://flights.hofstad.net/              |
-| Flylogg (API)     | https://flights.hofstad.net/api/v1/health |
+| Navn                  | Adresse                                   |
+| --------------------- | ----------------------------------------- |
+| hofstad.net           | https://hofstad.net/                      |
+| Flystatus (API)       | https://hofstad.net/api/status            |
+| Søk                   | https://hofstad.net/pagefind/pagefind.js  |
+| RSS                   | https://hofstad.net/rss.xml               |
+| hofstad.net (engelsk) | https://hofstad.net/en/                   |
+| RSS (engelsk)         | https://hofstad.net/en/rss.xml            |
+| Flylogg               | https://flights.hofstad.net/              |
+| Flylogg (API)         | https://flights.hofstad.net/api/v1/health |
+| Været                 | https://wx.hofstad.net/                   |
+
+Flylogg (API) regnes som nede også når svaret ikke har `"ok":true`, altså når en fast jobb eller feilraten ikke er
+i orden (`__dangerous__body_down_if_text_missing`).
 
 Når en adresse ikke svarer, åpnes en issue i dette repoet, og GitHub varsler eier. Issuen lukkes når adressen
 svarer igjen. Historikken ligger i `history/`, svartidene i `api/` og grafene i `graphs/`.

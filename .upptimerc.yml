@@ -28,10 +28,15 @@ sites:
   - name: Flylogg
     url: https://flights.hofstad.net/
     icon: https://status.hofstad.net/favicon.svg
-  # Den åpne helsesjekken: svarer 200 når Workeren og databasen svarer. Om de faste jobbene går, sjekkes av
-  # driftsvarsel.yml i hofstadnet/flights.
+  # Den åpne helsesjekken: svarer 200 når Workeren og databasen svarer, og «ok» i svaret er false når en fast jobb
+  # eller feilraten ikke er i orden. Da vises den som nede her. driftsvarsel.yml i hofstadnet/flights varsler også.
   - name: Flylogg (API)
     url: https://flights.hofstad.net/api/v1/health
+    icon: https://status.hofstad.net/favicon.svg
+    __dangerous__body_down_if_text_missing: '"ok":true'
+  # Forsiden til værtjenesten er åpen. Dataene bak innloggingen sjekkes ikke herfra.
+  - name: Været
+    url: https://wx.hofstad.net/
     icon: https://status.hofstad.net/favicon.svg
 
 status-website:
@@ -43,7 +48,7 @@ status-website:
   favicon: https://status.hofstad.net/favicon.svg
   name: Hofstad.NET-status
   introTitle: "Status for **hofstad.net**"
-  introMessage: "Oppetid og svartider for siden og flyloggen, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
+  introMessage: "Oppetid og svartider for siden, flyloggen og værsiden, sjekket flere ganger i døgnet fra GitHub Actions. Kildekoden ligger på [GitHub](https://github.com/hofstadnet/status)."
   # Når GitHub avviser for mange forespørsler, ber Upptime den besøkende lime inn et GitHub-token. Feltet og lenken til
   # GitHubs veiledning skjules, så siden bare ber om å prøve igjen om litt. «:has» treffer bare skjemaet for tokenet,
   # ikke valget av periode på forsiden.
