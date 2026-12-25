@@ -58,7 +58,7 @@ ha binding-en.
 1. Oppsett én gang: `powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1` (se
    [infra/README.md](infra/README.md)). `STATUS_HOSTNAME` settes til `status.hofstad.net`. Godkjenn apply i Actions →
    Worker infrastructure; da publiseres siden.
-2. **Før byttet** (repovariabelen `STATUS_LIVE` er ikke `true`) publiseres siden bare på `*.workers.dev`, uten eget
+2. **Før byttet** (repovariabelen `STATUS_LIVE=false`) publiseres siden bare på `*.workers.dev`, uten eget
    domene. Adressen står i oppsummeringen av publiseringen. Dagens Upptime-side på status.hofstad.net er urørt.
    Avansert er lukket også der, fordi Workeren selv krever JWT fra Access, og Access står bare foran domenet.
 3. Binding-en `STATUS` legges inn i wx og flights.
@@ -67,9 +67,10 @@ ha binding-en.
       `https://hofstadnet.github.io/status/`. Upptime-siden finnes da på https://hofstadnet.github.io/status/.
    2. Slett CNAME-oppføringen `status` → `hofstadnet.github.io` i Cloudflare. Den er lagt inn for hånd, ikke i kode.
       Så lenge den finnes, kan ikke Workeren ta adressen som eget domene, og publiseringen feiler.
-   3. Sett `STATUS_LIVE=true` og kjør Worker → Run workflow på `main`. Workeren lager selv oppføringen og sertifikatet.
+   3. Publiser med domenet (`STATUS_LIVE` tom eller `true`). Workeren lager selv oppføringen og sertifikatet.
       Nedetiden er tiden mellom punkt 2 og 3, vanligvis et par minutter.
    4. Upptime sjekker fortsatt alle adressene fra GitHub, også den nye siden (`Statussiden` i `.upptimerc.yml`).
 5. **Tilbake:** fjern domenet fra Workeren (Workers → hofstadnet-status → Settings → Domains), legg inn CNAME
-   `status` → `hofstadnet.github.io` igjen (bare DNS, uten proxy), sett `STATUS_LIVE=false` og rull tilbake
+   `status` → `hofstadnet.github.io` igjen (bare DNS, uten proxy, kommentar «Statussiden (Upptime, GitHub Pages fra
+   hofstadnet/status)»), sett `STATUS_LIVE=false` og rull tilbake
    pull requesten fra punkt 4.1.
