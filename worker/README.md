@@ -31,7 +31,10 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
 ## Kontrakten (`hofstadnet-status/1`)
 
 wx og flights har en service binding `STATUS` til Workeren `hofstadnet-status`, entrypoint `StatusIngest`, og kaller
-`report(snapshot)`. Svaret er `{ ok: true }` eller `{ ok: false, error }`. Skjemaet står i wx (`schema/status/v1.json`).
+`report(snapshot)`. Svaret er `{ ok: true }` eller `{ ok: false, error }`. Skjemaet eies av wx (`schema/status/v1.json`), og kopien ligger i
+`contracts/status/v1.json`. Metodene står i `contracts/rpc/StatusIngest.json`, som wx og Flylogg har kopier av. Testene
+sjekker at eksemplene i skjemaet tas imot uten at noe går tapt, og at `StatusIngest` har nøyaktig metodene i
+kontrakten. Den daglige kontrollen i hofstadnet/operations (`contracts.json`) melder fra når kopiene ikke er like.
 `src/contract.js` bygger et nytt objekt av de kjente feltene og dropper resten:
 
 | Felt | Innhold |

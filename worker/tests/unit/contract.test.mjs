@@ -55,3 +55,31 @@ test('stille når rapporten er for gammel eller mangler', () => {
   assert.equal(shownState(now - 60000, 'degraded', now), 'degraded');
   assert.equal(shownState(now - 60000, 'rart', now), 'down');
 });
+
+// Skjemaet hofstadnet-status/1 eies av wx (schema/status/v1.json). Kopien her holdes lik av den daglige kontrollen i
+// hofstadnet/operations. Alt som følger skjemaet, skal tas imot uten at noe går tapt.
+test('eksemplene i skjemaet tas imot som de er', async () => {
+  const { readFileSync } = await import('node:fs');
+  const schema = JSON.parse(readFileSync(new URL('../../contracts/status/v1.json', import.meta.url)));
+  assert.ok(schema.examples.length >= 3);
+  for (const ex of schema.examples) {
+    const s = cleanSnapshot(ex, { services: [ex.service], now: Date.parse(ex.at) + 60e3 });
+    const want = { ...ex, version: ex.version == null ? null : String(ex.version), ok: ex.ok && ex.state === 'ok' };
+    // Felt som er tomme objekter i skjemaet, har null-verdier etter mottaket
+    if (Object.keys(ex.slo_28d).length === 0) want.slo_28d = { availability: null, latency: null, freshness: null };
+    assert.deepEqual(s, want, ex.service + ' ' + ex.state);
+  }
+});
+
+test('mottaket kjenner alle feltene og tilstandene i skjemaet', async () => {
+  const { readFileSync } = await import('node:fs');
+  const schema = JSON.parse(readFileSync(new URL('../../contracts/status/v1.json', import.meta.url)));
+  const out = cleanSnapshot(schema.examples[0], { services: ['wx'], now: Date.parse(schema.examples[0].at) });
+  assert.deepEqual(Object.keys(out).sort(), Object.keys(schema.properties).sort());
+  const one = (patch) => cleanSnapshot({ ...schema.examples[0], ...patch }, { services: ['wx'], now: Date.parse(schema.examples[0].at) });
+  for (const state of schema.properties.state.enum) assert.equal(one({ state }).state, state);
+  for (const s of schema.properties.jobs.additionalProperties.enum) assert.deepEqual(one({ jobs: { harvest: s } }).jobs, { harvest: s });
+  for (const s of schema.properties.errors.properties.api.enum) assert.deepEqual(one({ errors: { api: s } }).errors, { api: s });
+  const backup = schema.properties.backup.oneOf.find((x) => x.type === 'object').properties.state.enum;
+  for (const s of backup) assert.equal(one({ backup: { state: s, age_h: 1 } }).backup.state, s);
+});
