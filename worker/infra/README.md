@@ -41,5 +41,5 @@ Andre hemmeligheter: `TOFU_STATE_PASSPHRASE` (lages av skriptet, lagre den i pas
 `production`. Bare eieren slipper inn i Avansert; skal andre inn senere, styres det fra tilgangslisten i Flylogg, som i
 wx. Repovariabler: `CLOUDFLARE_ACCOUNT_ID`, `ACCESS_TEAM_DOMAIN`, `GOOGLE_IDP_ID` og `TOFU_STATE_BUCKET` kopieres fra
 hofstadnet/wx (`-SharedFrom`), og skriptet setter `STATUS_HOSTNAME=status.hofstad.net` og `TOFU_ENABLED`.
-`STATUS_LIVE` settes først ved byttet (../README.md). Står miljøer og variabler i
+`STATUS_LIVE=false` gir bare workers.dev, uten domene (../README.md). Står miljøer og variabler i
 `github.json` i hofstadnet/operations, legges de inn der også.

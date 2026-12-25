@@ -1,15 +1,15 @@
 # Status for hofstad.net
 
 Oppetid og svartider for [hofstad.net](https://hofstad.net) og [Flylogg](https://flights.hofstad.net) og
-[Været](https://wx.hofstad.net), med statusside på
-**[status.hofstad.net](https://status.hofstad.net)**. Laget med [Upptime](https://upptime.js.org)
-og kjører bare på GitHub Actions, Issues og Pages.
+[Været](https://wx.hofstad.net). Statussiden er **[status.hofstad.net](https://status.hofstad.net)** (`worker/`).
+Upptime sjekker adressene, kjører bare på GitHub Actions, Issues og Pages, og har en reserveside på
+[hofstadnet.github.io/status](https://hofstadnet.github.io/status/) som virker selv når Cloudflare ikke gjør det.
 
-## Den nye felles statussiden
+## Den felles statussiden
 
-[`worker/`](worker/README.md) er en ny statusside på Cloudflare som bygges ved siden av denne: en åpen oversikt fra
-resultatene til Upptime, og en innlogget del med rapportene wx og flights sender. Den publiseres først på workers.dev og
-tar over `status.hofstad.net` ved byttet i [worker/README.md](worker/README.md#publisering-og-bytte-av-adresse). Upptime fortsetter som uavhengig sjekk og reserveside.
+[`worker/`](worker/README.md) er statussiden på status.hofstad.net, en Worker på Cloudflare: en åpen oversikt fra
+resultatene til Upptime, og en innlogget del med rapportene wx og flights sender. Upptime er den uavhengige sjekken og
+reservesiden, og sjekker også den nye siden (`/status.json`).
 
 ## Hva som sjekkes
 
@@ -67,9 +67,9 @@ Upptime committer rett til `main` med appens token, så appen står i unntakslis
 
 ## Oppsett utenfor repoet
 
-- GitHub Pages: Settings → Pages → _Deploy from a branch_ → `gh-pages` / `(root)`, egendefinert domene
-  `status.hofstad.net`, _Enforce HTTPS_.
-- Cloudflare DNS: `status.hofstad.net` er en CNAME til `hofstadnet.github.io` (bare DNS, uten proxy).
+- GitHub Pages: Settings → Pages → _Deploy from a branch_ → `gh-pages` / `(root)`, uten eget domene. Siden ligger på
+  https://hofstadnet.github.io/status/ (`baseUrl: /status` i `.upptimerc.yml`).
+- Cloudflare DNS: `status.hofstad.net` er eget domene for Workeren `hofstadnet-status` (lages av publiseringen).
 
 ## Tilpasninger av statussiden
 
@@ -88,7 +88,7 @@ Upptime committer rett til `main` med appens token, så appen står i unntakslis
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `persist-credentials: false` på `actions/checkout` | Jobbene som committer resultater, beholder appens token i checkouten (`zizmor: ignore[artipacked]`). | Upptime pusher selv. Tokenet varer én time og gjelder bare dette repoet.                        |
 | Pull request for alle endringer i `main`           | Appen «HofstadNET Status» står i unntakslisten i regelsettet.                                        | Upptime committer resultatene hvert 5. minutt. Appen har bare Contents og Issues.               |
-| Sikkerhetshoder                                    | status.hofstad.net har CSP i HTML-en, men ikke `frame-ancestors`, HSTS og de andre hodene.           | GitHub Pages kan ikke sette hoder. Siden er statisk, uten innlogging eller informasjonskapsler. |
+| Sikkerhetshoder                                    | Reservesiden har CSP i HTML-en, men ikke `frame-ancestors`, HSTS og de andre hodene.                 | GitHub Pages kan ikke sette hoder. Siden er statisk, uten innlogging eller informasjonskapsler. |
 
 ## Sikkerhet
 

@@ -5,9 +5,9 @@ name: Worker
 #    Workeren opp, så publiseringen bruker nøyaktig det som ble testet.
 #  - deploy: publiserer i miljøet «production», bare fra main. Hemmelighetene kommer fra miljøet og sendes til wrangler
 #    på stdin. Står repovariabelen DEPLOY_PAUSED til «true», eller mangler STATUS_HOSTNAME, publiseres ingenting.
-#    Før byttet (STATUS_LIVE er ikke «true») publiseres siden bare på workers.dev, uten eget domene, så dagens side på
-#    STATUS_HOSTNAME står urørt. Avansert er lukket der også: Workeren krever JWT fra Access selv. Med STATUS_LIVE=true
-#    tar Workeren adressen som eget domene (se worker/README.md, «Bytte av adresse»).
+#    Workeren tar STATUS_HOSTNAME som eget domene. Med repovariabelen STATUS_LIVE=false publiseres den bare på
+#    workers.dev, uten domene (før byttet og for å gå tilbake, se worker/README.md). Avansert er lukket der også:
+#    Workeren krever JWT fra Access selv.
 # Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
 on:
@@ -116,11 +116,11 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "aud=$aud" >> "$GITHUB_OUTPUT"
             node -e 'const f="wrangler.jsonc",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("00000000-0000-0000-0000-000000000000",process.argv[1]).replace("status.example.invalid",process.argv[2]))' "$db" "$HOST"
-            # Før byttet: bare workers.dev, uten domene
-            if [ "$LIVE" != "true" ]; then
+            # STATUS_LIVE=false: bare workers.dev, uten domene
+            if [ "$LIVE" = "false" ]; then
               node -e 'const f="wrangler.jsonc",fs=require("fs");let s=fs.readFileSync(f,"utf8");s=s.replace(/"routes": \[[^\]]*\],/,"").replace("\"workers_dev\": false","\"workers_dev\": true");fs.writeFileSync(f,s)'
               grep -q '"workers_dev": true' wrangler.jsonc && ! grep -q '"routes"' wrangler.jsonc || { echo "::error::Fikk ikke tatt bort domenet før byttet"; exit 1; }
-              echo "Før byttet: publiseres bare på workers.dev."
+              echo "STATUS_LIVE=false: publiseres bare på workers.dev."
             fi
             echo "Database og Access-app funnet."
           else
@@ -155,7 +155,7 @@ jobs:
           DOMAIN: ${{ vars.STATUS_HOSTNAME }}
           DEV_URL: ${{ steps.publish.outputs.dev_url }}
         run: |
-          if [ "$LIVE" = "true" ]; then HOST="$DOMAIN"; else HOST="${DEV_URL#https://}"; fi
+          if [ "$LIVE" = "false" ]; then HOST="${DEV_URL#https://}"; else HOST="$DOMAIN"; fi
           [ -n "$HOST" ] || { echo "::error::Fant ikke adressen på workers.dev i utskriften fra wrangler"; exit 1; }
           echo "Sjekker https://$HOST"
           echo "### Statussiden: https://$HOST" >> "$GITHUB_STEP_SUMMARY"
