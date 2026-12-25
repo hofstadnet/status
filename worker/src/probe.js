@@ -34,6 +34,8 @@ export const TARGETS = [
   { slug: 'vaeret', name: 'Været', url: 'https://wx.hofstad.net/' },
 ];
 
+const hostOf = (u, base) => { try { return new URL(u, base).hostname; } catch { return null; } };
+
 /** Én sjekk. Gir { ok, warn, code, ms }. ok: siden svarer (2xx/3xx). warn: den svarer, men innholdet sier at noe
  * er feil (expect mangler, som en jobb som har feilet). code er HTTP-status, 0 ved tidsavbrudd eller nettverksfeil. */
 export async function probeOne(t, { fetcher = fetch, now = () => Date.now() } = {}) {
@@ -41,12 +43,17 @@ export async function probeOne(t, { fetcher = fetch, now = () => Date.now() } = 
   try {
     const r = await fetcher(t.url, {
       headers: { 'User-Agent': 'hofstadnet-status', Accept: '*/*' },
-      redirect: 'follow',
+      // Omdirigeringer følges ikke: en åpen side som plutselig sender til en innlogging, skal ikke regnes som i orden
+      redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const ok = r.status >= 200 && r.status < 400;
     let warn = false;
-    if (ok && t.expect) warn = !(await r.text()).includes(t.expect);
+    if (r.status >= 300 && r.status < 400) {
+      // Videre til en annen vert (for eksempel innloggingen) er «problem»; innen samme vert er i orden
+      warn = hostOf(r.headers.get('Location') || '', t.url) !== hostOf(t.url);
+      await r.body?.cancel?.();
+    } else if (ok && t.expect) warn = !(await r.text()).includes(t.expect);
     else await r.body?.cancel?.();
     return { ok, warn, code: r.status, ms: Math.max(0, Math.round(now() - start)) };
   } catch {
@@ -82,10 +89,14 @@ export const statusOf = (s) => ((s?.fails || 0) >= FAILS_DOWN ? 'down' : s?.warn
 const share = (n, ok) => (n > 0 ? Math.round((ok / n) * 1e4) / 100 : null);
 const avg = (n, sum) => (n > 0 ? Math.round(sum / n) : null);
 
-/** Oppetid i prosent og snittsvartid per slug fra radene { slug, n, ok, ms_sum, ms_n }. */
-export function rollup(rows) {
+/** Så mange runder (ett døgn) trengs før oppetid for måned og år vises. Med færre ville én feil tidlig gi et
+ * misvisende lavt tall. */
+export const MIN_LONG_N = 288;
+
+/** Oppetid i prosent og snittsvartid per slug fra radene { slug, n, ok, ms_sum, ms_n }. minN: færre runder gir null. */
+export function rollup(rows, minN = 1) {
   const out = {};
-  for (const r of rows) out[r.slug] = { uptime: share(r.n, r.ok), ms: avg(r.ms_n, r.ms_sum) };
+  for (const r of rows) out[r.slug] = r.n >= minN ? { uptime: share(r.n, r.ok), ms: avg(r.ms_n, r.ms_sum) } : { uptime: null, ms: null };
   return out;
 }
 
@@ -108,20 +119,20 @@ export async function saveRound(db, results, at) {
   if (stmts.length) await db.batch(stmts);
 }
 
-async function window(db, table, from) {
+async function window(db, table, from, minN = 1) {
   const { results } = await db.prepare(`SELECT slug, SUM(n) AS n, SUM(ok) AS ok, SUM(ms_sum) AS ms_sum, SUM(ms_n) AS ms_n FROM ${table} WHERE t >= ?1 GROUP BY slug`).bind(from).all();
-  return rollup(results);
+  return rollup(results, minN);
 }
 
-/** Sammendraget til siden. Døgn og uke fra timetabellen hver runde; måned og år fra døgntabellen bare én gang i
- * timen (old.long), så runden leser få rader. */
+/** Sammendraget til siden. Døgn og uke fra timetabellen og måned fra døgntabellen hver runde; år bare én gang i
+ * timen (old.long), så runden leser få rader. Måned og år vises først når det finnes et døgn med målinger. */
 export async function buildSummary(db, state, at, old) {
   const day = await window(db, 'probe_hour', at - DAY);
   const week = await window(db, 'probe_hour', at - 7 * DAY);
+  const month = await window(db, 'probe_day', at - 30 * DAY, MIN_LONG_N);
   let long = old?.long;
-  if (!long || at - (long.at || 0) >= HOUR) {
-    long = { at, month: await window(db, 'probe_day', at - 30 * DAY), year: await window(db, 'probe_day', at - 365 * DAY) };
-  }
+  if (!long?.year || at - (long.at || 0) >= HOUR) long = { at, year: await window(db, 'probe_day', at - 365 * DAY, MIN_LONG_N) };
+  long = { ...long, month };
   const checks = {};
   for (const t of TARGETS) {
     const s = state[t.slug];
