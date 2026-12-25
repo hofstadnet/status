@@ -34,6 +34,9 @@ utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagre
 | `status-tofu-state` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `status-deploy` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
+Tokenene for OpenTofu har Access-appene og -policyene og D1, men ikke innloggingen (IdP). Den deles med de andre
+sidene, og dette repoet peker bare på den med `GOOGLE_IDP_ID`.
+
 Andre hemmeligheter: `TOFU_STATE_PASSPHRASE` (lages av skriptet, lagre den i passordbehandleren) og `OWNER_EMAIL` i
 `production`. Bare eieren slipper inn i Avansert; skal andre inn senere, styres det fra tilgangslisten i Flylogg, som i
 wx. Repovariabler: `CLOUDFLARE_ACCOUNT_ID`, `ACCESS_TEAM_DOMAIN`, `GOOGLE_IDP_ID` og `TOFU_STATE_BUCKET` kopieres fra
