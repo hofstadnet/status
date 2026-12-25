@@ -10,6 +10,8 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
 - **Felles innlogging:** er man innlogget på Flylogg eller værsiden, logger «Avansert» inn selv med én tur innom
   `/api/login` (hintet `hn_innlogget` fra `public/sso.js`, beslutning 0028 i Flylogg). Hintet gir aldri tilgang, ett
   forsøk per fane, og «Logg ut» fjerner det. Samme fil og test ligger i flights og wx.
+- **Lys eller mørk:** mørk er standard. Bryteren lagrer også `hn_visning` på hele domenet, så Flylogg, Været og
+  hofstad.net viser det samme, og et valg der går foran det lokale (`public/theme.js`, beslutning 0014 i hofstadnet-web).
 
 Designet og toppfeltet er kopiert fra wx (som igjen følger Flylogg og hofstad.net): eget ikon og navnet «Status» øverst,
 Hofstad.NET i menyen og bunnteksten. Bunnteksten lenker også til avsnittet Status på den felles personvernsiden
