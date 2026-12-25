@@ -46,8 +46,10 @@ function fig(label, value) {
   return d;
 }
 
-async function getJson(url) {
-  const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+async function getJson(url, opts = {}) {
+  const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', ...opts });
+  // Med redirect: 'manual' blir omdirigeringen fra Access (ikke innlogget) status 0
+  if (r.type === 'opaqueredirect') { const e = new Error('Ikke innlogget'); e.status = 0; throw e; }
   if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
   return r.json();
 }
@@ -196,13 +198,19 @@ function serviceCard(s) {
 
 async function showAdvanced() {
   try {
-    const s = await getJson('/api/v1/services');
+    const s = await getJson('/api/v1/services', { redirect: 'manual' });
+    // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
+    window.HnSso?.signedIn();
     $('#login').hidden = true;
     $('#logout').hidden = false;
     $('#services').replaceChildren(...s.services.map(serviceCard));
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {
-    // Uten innlogging svarer Access med en omdirigering (som fetch ikke følger til en annen opprinnelse) eller 403
+    // Uten innlogging svarer Access med en omdirigering (status 0 her) eller 403. Er man innlogget på en annen side på
+    // domenet, går siden én gang til /api/login i stedet (sso.js). Uten tilgang prøver den ikke igjen.
+    const denied = new URLSearchParams(location.search).has('ingen-tilgang');
+    if (denied) window.HnSso?.denied();
+    else if ((e.status === 0 || e.status === 401) && window.HnSso?.tryAuto()) return;
     $('#services').replaceChildren();
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
