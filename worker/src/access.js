@@ -3,7 +3,8 @@
 // Access står bare foran /api/ (infra/main.tf). Den åpne oversikten og de statiske filene er åpne og har ingen
 // interne tall. Workeren stoler ikke bare på at Access står foran: hver forespørsel til API-et må ha en gyldig JWT i
 // hodet Cf-Access-Jwt-Assertion, med riktig utsteder, mottaker (aud) og utløp.
-// Bare eieren (OWNER_EMAIL) og adressene i ALLOWED_USERS slipper inn. Alle verdiene er hemmeligheter.
+// Bare eieren (OWNER_EMAIL, en hemmelighet) slipper inn. Skal andre inn senere, styres det fra den samme tilgangslisten
+// som Flylogg og wx, ikke fra en egen liste her.
 
 const CERT_TTL_MS = 60 * 60 * 1000;
 let certCache = { at: 0, team: '', keys: new Map() };
@@ -53,13 +54,11 @@ export async function accessEmail(req, env, fetcher = fetch) {
 
 const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
-/** Gir { email, owner } for innlogget bruker med tilgang, ellers null. */
+/** Gir { email, owner: true } for eieren, ellers null. */
 export async function userFor(req, env, fetcher = fetch) {
   let email = await accessEmail(req, env, fetcher);
   // Bare lokalt (wrangler dev): testbruker fra .dev.vars
   if (!email && env.DEV_USER && new URL(req.url).hostname === 'localhost') email = String(env.DEV_USER).toLowerCase();
   if (!email) return null;
-  const owner = list(env.OWNER_EMAIL).includes(email);
-  if (owner || list(env.ALLOWED_USERS).includes(email)) return { email, owner };
-  return null;
+  return list(env.OWNER_EMAIL).includes(email) ? { email, owner: true } : null;
 }

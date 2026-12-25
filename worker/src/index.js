@@ -38,7 +38,8 @@ async function handleApi(req, env) {
   if (req.method === 'GET' && path === '/api/login') {
     return new Response(null, { status: 302, headers: { Location: user ? '/#/avansert' : '/?ingen-tilgang#/avansert', 'Cache-Control': 'no-store' } });
   }
-  if (!user) return json({ error: 'Ingen tilgang' }, 403);
+  // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
+  if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
   if (path === '/api/v1/services') return json({ generated: new Date().toISOString(), services: await reports(env.STATUS_DB, services(env)) });
@@ -81,7 +82,11 @@ export default {
   },
 };
 
-/** RPC for wx og flights: report(snapshot). Gir { ok: true } eller { ok: false, error } uten å kaste. */
+/**
+ * RPC for wx og flights: report(snapshot). Avsenderen er den som har en service binding til denne Workeren, og
+ * «service» i rapporten er ikke bevist. Bare wx og flights skal ha binding-en (README.md).
+ * Gir { ok: true } eller { ok: false, error } uten å kaste.
+ */
 export class StatusIngest extends WorkerEntrypoint {
   async report(snapshot) {
     try {

@@ -15,7 +15,7 @@ etter godkjenning i miljøet `cloudflare`, og `drift` hver mandag. `plan` og `ap
 ## Utenfor koden (gjøres én gang)
 
 Kjør oppsettskriptet på PC-en, i mappen til repoet. Det lager miljøene `tofu-plan`, `cloudflare` og `production`
-(bare `main`), passfrasen, repovariablene og tokenene fra [tokens.json](tokens.json), og spør om hemmelighetene. Det kan
+(bare `main`), passfrasen (vises én gang i konsollen), repovariablene og tokenene fra [tokens.json](tokens.json), og spør om hemmelighetene. Det kan
 kjøres på nytt. Miljøet `status` til Upptime røres ikke.
 
 ```
@@ -34,7 +34,8 @@ utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagre
 | `status-tofu-state` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `status-deploy` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
-Andre hemmeligheter: `TOFU_STATE_PASSPHRASE` (lages av skriptet, lagre den i passordbehandleren), `OWNER_EMAIL` og
-valgfritt `ALLOWED_USERS` i `production`. Repovariabler: `CLOUDFLARE_ACCOUNT_ID`, `STATUS_HOSTNAME`,
-`ACCESS_TEAM_DOMAIN`, `GOOGLE_IDP_ID`, `TOFU_STATE_BUCKET` og `TOFU_ENABLED`. Står miljøer og variabler i
+Andre hemmeligheter: `TOFU_STATE_PASSPHRASE` (lages av skriptet, lagre den i passordbehandleren) og `OWNER_EMAIL` i
+`production`. Bare eieren slipper inn i Avansert; skal andre inn senere, styres det fra tilgangslisten i Flylogg, som i
+wx. Repovariabler: `CLOUDFLARE_ACCOUNT_ID`, `ACCESS_TEAM_DOMAIN`, `GOOGLE_IDP_ID` og `TOFU_STATE_BUCKET` kopieres fra
+hofstadnet/wx (`-SharedFrom`), `STATUS_HOSTNAME` spør skriptet om, og det setter `TOFU_ENABLED`. Står miljøer og variabler i
 `github.json` i hofstadnet/operations, legges de inn der også.

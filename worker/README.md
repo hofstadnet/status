@@ -4,7 +4,7 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
 
 - **Oversikt** (åpen): oppe/nede, oppetid, svartid og hendelser fra Upptime i dette repoet, og «i orden», «problem»
   eller «stille» per tjeneste. Samme tall som alt er åpne i repoet, ingenting mer.
-- **Avansert** (bak innlogging, bare eieren): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
+- **Avansert** (bak innlogging, bare eieren, `OWNER_EMAIL`): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
   sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
 
 Designet og toppfeltet er kopiert fra wx (som igjen følger Flylogg og hofstad.net). Mørk visning er standard.
@@ -38,6 +38,9 @@ wx og flights har en service binding `STATUS` til Workeren `hofstadnet-status`, 
 | `sources`, `api_24h`, `slo_28d`, `backup`, `size` | Bare tall og tilstander |
 
 Aldri navn på kilder eller stasjoner, adresser eller feiltekst. Rapporter over 16 KB avvises.
+
+`service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx og flights skal
+ha binding-en.
 
 ## Kommandoer
 

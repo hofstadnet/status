@@ -8,9 +8,10 @@
   Det skriptet gjør:
     1. Lager miljøene tofu-plan, cloudflare og production, som bare main kan bruke. cloudflare krever din godkjenning,
        så ingen endring i Cloudflare skjer før du har sett planen.
-    2. Spør om repovariablene som mangler (konto, adresse, Access-team, Google-innloggingen, bøtta for state).
+    2. Kopierer konto, Access-team, Google-innloggingen og bøtta for state fra repovariablene i hofstadnet/wx, og spør
+       om adressen (og om det som ikke fantes i wx).
     3. Lager passfrasen til state (TOFU_STATE_PASSPHRASE) hvis den mangler, legger den i begge infra-miljøene og
-       kopierer den til utklippstavlen, så du kan lagre den i passordbehandleren.
+       viser den én gang, så du kan lagre den i passordbehandleren. Konsollen tømmes etterpå.
     4. Lager tokenene i Cloudflare fra infra/tokens.json og legger dem rett i hemmelighetene. Du lager bare et
        oppstartstoken, som ikke lagres. Kjør med -Replace for å bytte tokenene før de går ut.
     5. Spør om de andre hemmelighetene som mangler, én gang. Det du skriver, vises ikke og lagres ikke på PC-en.
@@ -19,6 +20,8 @@
 #>
 param(
   [string]$Repo = '',
+  # Repoet de felles repovariablene kopieres fra
+  [string]$SharedFrom = 'hofstadnet/wx',
   [switch]$Replace,
   # Lag bare disse tokenene på nytt, f.eks. -ReplaceTokens status-tofu
   [string[]]$ReplaceTokens = @()
@@ -119,19 +122,26 @@ function Read-Secret([string]$Prompt) {
 
 # 2. Repovariablene: oppsettet for nettstedet, som ikke står i repoet. Ikke hemmelige. Står de i github.json i
 #    hofstadnet/operations, settes de også derfra.
+# De fire felles verdiene er de samme som i wx og kopieres derfra når de finnes (shared = $true). Bare adressen er ny.
 $vars = @(
-  @{ name = 'CLOUDFLARE_ACCOUNT_ID'; help = 'Id-en til Cloudflare-kontoen (32 tegn, står i adressen i dashbordet)' },
+  @{ name = 'CLOUDFLARE_ACCOUNT_ID'; shared = $true; help = 'Id-en til Cloudflare-kontoen (32 tegn, står i adressen i dashbordet)' },
   @{ name = 'STATUS_HOSTNAME'; help = 'Adressen den nye siden skal svare på før byttet, f.eks. status-ny.eksempel.no (se worker/README.md)' },
-  @{ name = 'ACCESS_TEAM_DOMAIN'; help = 'Access-teamet, <navn>.cloudflareaccess.com (samme som Flylogg)' },
-  @{ name = 'GOOGLE_IDP_ID'; help = 'Id-en til Google-innloggingen i Access (Zero Trust → Settings → Authentication)' },
-  @{ name = 'TOFU_STATE_BUCKET'; help = 'R2-bøtta der state ligger (samme som flights)' }
+  @{ name = 'ACCESS_TEAM_DOMAIN'; shared = $true; help = 'Access-teamet, <navn>.cloudflareaccess.com (samme som Flylogg)' },
+  @{ name = 'GOOGLE_IDP_ID'; shared = $true; help = 'Id-en til Google-innloggingen i Access (Zero Trust → Settings → Authentication)' },
+  @{ name = 'TOFU_STATE_BUCKET'; shared = $true; help = 'R2-bøtta der state ligger (samme som flights)' }
 )
 $have = @(gh variable list --repo $Repo --json name --jq '.[].name' 2>$null)
 Write-Host ''
 Write-Host 'Repovariablene:'
 foreach ($v in $vars) {
   if (-not $Replace -and $have -contains $v.name) { Write-Host "  $($v.name) finnes, hopper over."; continue }
-  $value = (Read-Host "  $($v.name): $($v.help)").Trim()
+  $value = ''
+  if ($v.shared) {
+    # Repovariabler er ikke hemmelige, så de kan leses fra wx med den samme innloggingen i gh
+    $fromWx = gh variable get $v.name --repo $SharedFrom 2>$null
+    if ($LASTEXITCODE -eq 0 -and "$fromWx".Trim()) { $value = "$fromWx".Trim(); Write-Host "  $($v.name) kopiert fra $SharedFrom." }
+  }
+  if (-not $value) { $value = (Read-Host "  $($v.name): $($v.help)").Trim() }
   if (-not $value) { throw "$($v.name) kan ikke være tom." }
   gh variable set $v.name --repo $Repo --body $value | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Fikk ikke satt $($v.name)." }
@@ -162,10 +172,14 @@ if ($Replace -or ($passEnvs | Where-Object { $existing[$_] -notcontains $pass })
     $bytes = New-Object byte[] 32
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $passphrase = [Convert]::ToBase64String($bytes)
-    Set-Clipboard -Value $passphrase
-    Write-Host "  Ny $pass er laget og kopiert til utklippstavlen. Lagre den i passordbehandleren nå."
-    Read-Host '  Trykk Enter når den er lagret' | Out-Null
-    Set-Clipboard -Value ' '
+    # Vises én gang i konsollen, ikke på utklippstavlen: utklippsloggen i Windows (Win+V) og synkroniseringen ville
+    # ellers beholdt den. Konsollen tømmes etterpå.
+    Write-Host "  Ny $pass er laget. Lagre den i passordbehandleren nå:"
+    Write-Host ''
+    Write-Host "    $passphrase"
+    Write-Host ''
+    Read-Host '  Trykk Enter når den er lagret (konsollen tømmes)' | Out-Null
+    Clear-Host
   }
   if (-not $passphrase) { throw "$pass kan ikke være tom." }
   Set-Secret $pass $passphrase $passEnvs
@@ -271,8 +285,7 @@ $passphrase = $null
 
 # 5. De andre hemmelighetene
 $secrets = @(
-  @{ name = 'OWNER_EMAIL'; envs = @('production'); help = 'E-postadressen din, samme som i flights og wx'; required = $true },
-  @{ name = 'ALLOWED_USERS'; envs = @('production'); help = 'Andre som skal se Avansert, skilt med semikolon (Enter = ingen)'; required = $false }
+  @{ name = 'OWNER_EMAIL'; envs = @('production'); help = 'E-postadressen din, samme som i flights og wx'; required = $true }
 )
 $existing['production'] = Get-SecretNames 'production'
 Write-Host ''

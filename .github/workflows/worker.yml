@@ -120,7 +120,7 @@ jobs:
           fi
 
       # Hemmelighetene legges inn i samme versjon som koden, fra miljøet hver gang. De sendes på stdin, aldri som
-      # argumenter eller filer, og skrives aldri til logg. ALLOWED_USERS blir «-» når secreten mangler.
+      # argumenter eller filer, og skrives aldri til logg.
       - name: Publiser
         if: steps.ids.outputs.ready == 'true'
         env:
@@ -129,10 +129,9 @@ jobs:
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
           ACCESS_AUD: ${{ steps.ids.outputs.aud }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
-          ALLOWED_USERS: ${{ secrets.ALLOWED_USERS }}
         run: |
           set -o pipefail
-          node -e 'const e=process.env; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL,ALLOWED_USERS:e.ALLOWED_USERS||"-"}))' \
+          node -e 'const e=process.env; process.stdout.write(JSON.stringify({ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL}))' \
             | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin
 
       # Oversikten skal være åpen, og den avanserte delen skal stoppes av Access uten innlogging.
