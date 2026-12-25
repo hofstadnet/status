@@ -142,5 +142,23 @@
     "timeMonth": 505,
     "timeYear": 505,
     "dailyMinutesDown": {}
+  },
+  {
+    "name": "Været",
+    "url": "https://wx.hofstad.net/",
+    "icon": "https://status.hofstad.net/favicon.svg",
+    "slug": "vaeret",
+    "status": "up",
+    "uptime": "100.00%",
+    "uptimeDay": "100.00%",
+    "uptimeWeek": "100.00%",
+    "uptimeMonth": "100.00%",
+    "uptimeYear": "100.00%",
+    "time": 115,
+    "timeDay": 115,
+    "timeWeek": 115,
+    "timeMonth": 115,
+    "timeYear": 115,
+    "dailyMinutesDown": {}
   }
 ]
