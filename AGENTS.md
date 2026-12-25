@@ -9,7 +9,15 @@ publiserer siden til GitHub Pages fra branchen `gh-pages`.
 
 ## Kommandoer
 
-Repoet har ikke noe lokalt bygg. Adressene som sjekkes, står i `.upptimerc.yml`.
+Upptime har ikke noe lokalt bygg. Adressene som sjekkes, står i `.upptimerc.yml`.
+
+Den nye statussiden i `worker/` (Cloudflare Worker, se [worker/README.md](worker/README.md)):
+
+| Kommando | Når |
+|---|---|
+| `cd worker && npm ci` | Etter kloning og etter endringer i `worker/package-lock.json` |
+| `cd worker && npm run test:unit` | Etter endringer i `worker/src/` |
+| `cd worker && npm run dev` | Lokalt på http://localhost:4343/ |
 
 ## Regler
 
@@ -22,3 +30,8 @@ Repoet har ikke noe lokalt bygg. Adressene som sjekkes, står i `.upptimerc.yml`
 - Arbeidsflytene er skrevet om fra Upptimes mal. De hentes ikke på nytt fra Upptime, og nye versjoner tas inn med en
   pull request.
 - Actions er låst til full commit-SHA med versjonen som kommentar.
+- `worker/`: den avanserte delen (jobber, kilder, feil, kopier) kommer bare fra API-et bak innloggingen og står aldri
+  i repoet eller i `/status.json`. Rapportene fra sidene følger kontrakten i `worker/src/contract.js`.
+- `worker/`: endringer i Cloudflare gjøres i `worker/infra/` eller `worker/wrangler.jsonc`, aldri i dashbordet.
+  Toppfeltet og stilene er kopiert fra wx og holdes like. Ingen innebygd kode eller style-attributter
+  (`worker/public/_headers`), og ingen HTML fra tekst.

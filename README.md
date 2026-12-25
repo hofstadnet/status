@@ -5,6 +5,12 @@ Oppetid og svartider for [hofstad.net](https://hofstad.net) og [Flylogg](https:/
 **[status.hofstad.net](https://status.hofstad.net)**. Laget med [Upptime](https://upptime.js.org)
 og kjører bare på GitHub Actions, Issues og Pages.
 
+## Den nye felles statussiden
+
+[`worker/`](worker/README.md) er en ny statusside på Cloudflare som bygges ved siden av denne: en åpen oversikt fra
+resultatene til Upptime, og en innlogget del med rapportene wx og flights sender. Den publiseres først på workers.dev og
+tar over `status.hofstad.net` ved byttet i [worker/README.md](worker/README.md#publisering-og-bytte-av-adresse). Upptime fortsetter som uavhengig sjekk og reserveside.
+
 ## Hva som sjekkes
 
 Adressene står i `.upptimerc.yml`. Tidsplanen sier hvert 5. minutt, men GitHub kjører planlagte arbeidsflyter når det er
@@ -54,6 +60,8 @@ Upptimes mal er **ikke** brukt direkte. Workflowene i `.github/workflows/` er sk
 | `code-scanning.yml`        | PR-er, `main` og ukentlig       | CodeQL for workflowene                                               |
 | `scorecard.yml`            | ukentlig                        | OpenSSF Scorecard                                                    |
 | `dependabot-automerge.yml` | PR-er fra Dependabot            | Slår på automatisk merge for patch og minor av Actions               |
+| `worker.yml`               | PR-er og `main` i `worker/`     | Tester og publiserer den nye statussiden (`worker/`)                 |
+| `worker-infra.yml`         | `worker/infra/` og ukentlig     | D1 og Access for den nye statussiden (OpenTofu)                      |
 
 Upptime committer rett til `main` med appens token, så appen står i unntakslisten (bypass) i regelsettet for `main`.
 

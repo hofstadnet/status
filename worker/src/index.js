@@ -1,0 +1,103 @@
+// Den felles statussiden for hofstad.net.
+//
+// - fetch: den åpne oversikten (/status.json og public/) og den innloggede delen under /api/ bak Access.
+// - scheduled: henter resultatene fra Upptime hvert 10. minutt (src/upptime.js) og rydder loggen en gang i døgnet.
+// - StatusIngest: RPC for wx og flights over service binding. De sender en rapport (src/contract.js) med noen
+//   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
+// Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
+
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import { userFor } from './access.js';
+import { cleanSnapshot, ContractError } from './contract.js';
+import { fetchUpptime } from './upptime.js';
+import { openSummary } from './open.js';
+import { saveReport, reports, states, trimLog, getKv, putKv } from './store.js';
+
+const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
+
+const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' },
+});
+
+// Det åpne svaret mellomlagres i minnet i 30 s, så mange besøkende ikke gir mange spørringer mot databasen
+let openCache = { at: 0, body: null };
+
+async function openStatus(env) {
+  const now = Date.now();
+  if (openCache.body && now - openCache.at < 30 * 1000) return openCache.body;
+  const [upptime, st] = await Promise.all([getKv(env.STATUS_DB, 'upptime'), states(env.STATUS_DB, services(env), now)]);
+  const body = JSON.stringify(openSummary(upptime, st, { now, reserveUrl: env.RESERVE_URL }));
+  openCache = { at: now, body };
+  return body;
+}
+
+async function handleApi(req, env) {
+  const path = new URL(req.url).pathname;
+  const user = await userFor(req, env);
+  // «Logg inn» går hit. Access logger inn, og Workeren sender tilbake til den avanserte delen. Bare faste adresser.
+  if (req.method === 'GET' && path === '/api/login') {
+    return new Response(null, { status: 302, headers: { Location: user ? '/#/avansert' : '/?ingen-tilgang#/avansert', 'Cache-Control': 'no-store' } });
+  }
+  // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
+  if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
+  if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
+  if (path === '/api/me') return json({ owner: user.owner });
+  if (path === '/api/v1/services') return json({ generated: new Date().toISOString(), services: await reports(env.STATUS_DB, services(env)) });
+  return json({ error: 'Ikke funnet' }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname.startsWith('/api/')) return await handleApi(req, env);
+      if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
+        return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' },
+        });
+      }
+      return env.ASSETS.fetch(req);
+    } catch (e) {
+      console.log(JSON.stringify({ msg: 'feil', path: url.pathname.startsWith('/api/') ? 'api' : 'side', error: e?.name || 'Error' }));
+      return json({ error: 'Noe gikk galt' }, 500);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    const minute = new Date(event.scheduledTime).getUTCMinutes();
+    const hour = new Date(event.scheduledTime).getUTCHours();
+    ctx.waitUntil((async () => {
+      try {
+        const old = await getKv(env.STATUS_DB, 'upptime');
+        const fresh = await fetchUpptime(env.UPPTIME_REPO || 'hofstadnet/status');
+        // Feilet oppslaget av hendelsene, beholdes de fra forrige gang
+        if (fresh.incidents == null) fresh.incidents = old?.value?.incidents || [];
+        await putKv(env.STATUS_DB, 'upptime', fresh);
+        console.log(JSON.stringify({ msg: 'upptime', ok: true }));
+      } catch (e) {
+        console.log(JSON.stringify({ msg: 'upptime', ok: false, error: e?.name || 'Error' }));
+      }
+      if (hour === 3 && minute < 10) await trimLog(env.STATUS_DB);
+    })());
+  },
+};
+
+/**
+ * RPC for wx og flights: report(snapshot). Avsenderen er den som har en service binding til denne Workeren, og
+ * «service» i rapporten er ikke bevist. Bare wx og flights skal ha binding-en (README.md).
+ * Gir { ok: true } eller { ok: false, error } uten å kaste.
+ */
+export class StatusIngest extends WorkerEntrypoint {
+  async report(snapshot) {
+    try {
+      const snap = cleanSnapshot(snapshot, { services: services(this.env) });
+      await saveReport(this.env.STATUS_DB, snap);
+      openCache = { at: 0, body: null };
+      return { ok: true };
+    } catch (e) {
+      const error = e instanceof ContractError ? e.message : 'lagring';
+      console.log(JSON.stringify({ msg: 'rapport', ok: false, service: typeof snapshot?.service === 'string' ? snapshot.service.slice(0, 16) : null, error }));
+      return { ok: false, error };
+    }
+  }
+}

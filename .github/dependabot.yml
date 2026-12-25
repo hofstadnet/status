@@ -13,3 +13,16 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Workeren for den nye statussiden (worker/)
+  - package-ecosystem: npm
+    directory: /worker
+    schedule:
+      interval: monthly
+    labels: ["dependencies"]
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      npm:
+        patterns: ["*"]

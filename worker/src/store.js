@@ -1,0 +1,101 @@
+// Lagringen i D1 (STATUS_DB). Tabellene lages første gang Workeren trenger dem, og nye kolonner legges til med
+// addColumn, som i wx og flights.
+//
+// - reports: siste rapport per tjeneste (renset av src/contract.js) og når den kom.
+// - report_log: tilstanden ved hver rapport i 30 dager, til oppetiden i den innloggede delen.
+// - app_kv: det åpne sammendraget fra Upptime (src/upptime.js).
+
+import { shownState } from './contract.js';
+
+export const LOG_DAYS = 30;
+let ready = null;
+
+async function addColumn(db, table, column, type) {
+  const { results } = await db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!results.some((c) => c.name === column)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).run();
+}
+
+export function ensureSchema(db) {
+  ready ??= (async () => {
+    await db.batch([
+      db.prepare('CREATE TABLE IF NOT EXISTS reports (service TEXT PRIMARY KEY, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS report_log (service TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (service, received))'),
+      db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
+    ]);
+    await addColumn(db, 'reports', 'version', 'TEXT');
+  })().catch((e) => { ready = null; throw e; });
+  return ready;
+}
+
+export async function saveReport(db, snap, now = Date.now()) {
+  await ensureSchema(db);
+  await db.batch([
+    db.prepare('INSERT INTO reports (service, received, state, body, version) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (service) DO UPDATE SET received = ?2, state = ?3, body = ?4, version = ?5')
+      .bind(snap.service, now, snap.state, JSON.stringify(snap), snap.version),
+    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state) VALUES (?1, ?2, ?3)').bind(snap.service, now, snap.state),
+  ]);
+}
+
+/** Andel av tiden de siste timene der tjenesten meldte «ok», regnet fra loggen. Stille perioder teller som feil. */
+export function okShare(rows, from, to) {
+  if (to <= from) return null;
+  let okMs = 0;
+  const sorted = rows.filter((r) => r.received < to).sort((a, b) => a.received - b.received);
+  for (let i = 0; i < sorted.length; i++) {
+    const r = sorted[i];
+    const start = Math.max(r.received, from);
+    // Hver rapport gjelder til neste, men høyst til den blir stille
+    const end = Math.min(sorted[i + 1]?.received ?? to, r.received + 15 * 60 * 1000, to);
+    if (end > start && r.state === 'ok') okMs += end - start;
+  }
+  return Math.round((okMs / (to - from)) * 1e4) / 1e4;
+}
+
+/** Alle rapportene, med tilstanden som vises (stille når den er for gammel). */
+export async function reports(db, services, now = Date.now()) {
+  await ensureSchema(db);
+  const { results } = await db.prepare('SELECT service, received, state, body FROM reports').all();
+  const since = now - 7 * 86400 * 1000;
+  const { results: log } = await db.prepare('SELECT service, received, state FROM report_log WHERE received >= ?1').bind(since - 15 * 60 * 1000).all();
+  return services.map((service) => {
+    const r = results.find((x) => x.service === service);
+    const mine = log.filter((x) => x.service === service);
+    let body = null;
+    try { body = r ? JSON.parse(r.body) : null; } catch { body = null; }
+    return {
+      service,
+      shown: shownState(r?.received, r?.state, now),
+      received: r ? new Date(r.received).toISOString() : null,
+      report: body,
+      ok_share: { day: okShare(mine, now - 86400 * 1000, now), week: okShare(mine, since, now) },
+    };
+  });
+}
+
+/** Bare tilstanden per tjeneste, til den åpne delen. */
+export async function states(db, services, now = Date.now()) {
+  await ensureSchema(db);
+  const { results } = await db.prepare('SELECT service, received, state FROM reports').all();
+  return Object.fromEntries(services.map((s) => {
+    const r = results.find((x) => x.service === s);
+    return [s, shownState(r?.received, r?.state, now)];
+  }));
+}
+
+export async function trimLog(db, now = Date.now()) {
+  await ensureSchema(db);
+  await db.prepare('DELETE FROM report_log WHERE received < ?1').bind(now - LOG_DAYS * 86400 * 1000).run();
+}
+
+export async function getKv(db, key) {
+  await ensureSchema(db);
+  const r = await db.prepare('SELECT value, at FROM app_kv WHERE key = ?1').bind(key).first();
+  if (!r) return null;
+  try { return { value: JSON.parse(r.value), at: r.at }; } catch { return null; }
+}
+
+export async function putKv(db, key, value, now = Date.now()) {
+  await ensureSchema(db);
+  await db.prepare('INSERT INTO app_kv (key, value, at) VALUES (?1, ?2, ?3) ON CONFLICT (key) DO UPDATE SET value = ?2, at = ?3')
+    .bind(key, JSON.stringify(value), now).run();
+}
