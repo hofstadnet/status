@@ -34,7 +34,7 @@ const LEVEL = {
   silent: ['…', 'Stille'], unknown: ['?', 'Ukjent'],
   failed: ['✕', 'Feilet'], late: ['!', 'Forsinket'], never: ['–', 'Aldri kjørt'], running: ['…', 'Kjører'], burning: ['!', 'For mange feil'],
 };
-const REACH = { up: 'Oppe', degraded: 'Treg', down: 'Nede' };
+const REACH = { up: 'Oppe', degraded: 'Problem', down: 'Nede' };
 function badge(level, small = false, text) {
   const [sym, word] = LEVEL[level] || LEVEL.unknown;
   return el('span', `lvl lvl-${LEVEL[level] ? level : 'unknown'}${small ? ' small' : ''}`, `${sym} ${text || word}`);
