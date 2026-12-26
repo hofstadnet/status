@@ -18,6 +18,7 @@ import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
 import { runProbes, trimProbes, probeSeries } from './probe.js';
 import { fetchUsage, saturation } from './usage.js';
+import { costs } from './cost.js';
 import { fetchExpiry } from './expiry.js';
 import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
@@ -62,6 +63,7 @@ async function handleApi(req, env, trace) {
     return json({
       generated: new Date().toISOString(), services: list, probes,
       usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
+      cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
       expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
     });
   }
@@ -124,7 +126,12 @@ export default {
       if (minute < 5) {
         try {
           const u = await fetchUsage(env);
-          if (u) await putKv(env.STATUS_DB, 'usage', u);
+          if (u) {
+            await putKv(env.STATUS_DB, 'usage', u);
+            // Varsel i loggen når anslaget for måneden passerer budsjettet (BUDGET_USD). Avansert viser det også.
+            const c = costs(u, { budget: Number(env.BUDGET_USD) });
+            if (c?.budget.over) log('hofstadnet.cost.budget', { 'hofstadnet.cost.projected': c.projected, 'hofstadnet.cost.budget': c.budget.amount }, 'WARN');
+          }
         } catch (e) { logError('hofstadnet.usage.fetch', e, { withMessage: true }); }
         try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { logError('hofstadnet.expiry.fetch', e); }
       }

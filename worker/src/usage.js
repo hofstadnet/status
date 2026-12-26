@@ -42,7 +42,7 @@ async function graphql(token, query, variables, fetcher) {
 
 const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){
   d1: d1AnalyticsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date databaseId}}
-  w: workersInvocationsAdaptive(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests errors}dimensions{date scriptName}}
+  w: workersInvocationsAdaptive(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests errors cpuTimeUs}dimensions{date scriptName}}
   r2: r2StorageAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){max{payloadSize objectCount}dimensions{date bucketName}}
   ops: r2OperationsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests}dimensions{date actionType}}
 }}}`;
@@ -53,12 +53,15 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
   const token = env.CF_ANALYTICS_TOKEN, account = env.CF_ACCOUNT_ID;
   if (!token || !account) return null;
   const from = dayOf(now - 30 * DAY), to = dayOf(now);
-  const [a, list] = await Promise.all([
+  const auth = { headers: { Authorization: `Bearer ${token}` } };
+  const [a, list, obs] = await Promise.all([
     graphql(token, QUERY, { a: account, s: from, e: to }, fetcher),
-    fetcher(`${API}/accounts/${account}/d1/database?per_page=100`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetcher(`${API}/accounts/${account}/d1/database?per_page=100`, auth).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    // Loggene i Workers Observability: antall hendelser og størrelse per Worker og dag (Observability Read)
+    fetcher(`${API}/accounts/${account}/workers/observability/usage?from=${now - 30 * DAY}&to=${now}`, auth).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
-  const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} } };
+  const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null };
   for (const d of list?.result || []) {
     const name = clean(d.name);
     if (name) out.d1[name] = { bytes: num(d.file_size), written: {}, read: {} };
@@ -73,9 +76,10 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
   for (const x of a.w || []) {
     const name = clean(x.dimensions.scriptName);
     if (!name || name.startsWith('__')) continue;
-    const w = (out.workers[name] ??= { requests: {}, errors: {} });
+    const w = (out.workers[name] ??= { requests: {}, errors: {}, cpu_ms: {} });
     w.requests[x.dimensions.date] = num(x.sum.requests);
     w.errors[x.dimensions.date] = num(x.sum.errors);
+    w.cpu_ms[x.dimensions.date] = Math.round(num(x.sum.cpuTimeUs) / 1000);
   }
   for (const x of a.r2 || []) {
     const name = clean(x.dimensions.bucketName);
@@ -87,6 +91,13 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
   for (const x of a.ops || []) {
     const k = CLASS_A.test(x.dimensions.actionType) ? 'a' : CLASS_B.test(x.dimensions.actionType) ? 'b' : null;
     if (k) out.r2ops[k][x.dimensions.date] = num(out.r2ops[k][x.dimensions.date]) + num(x.sum.requests);
+  }
+  for (const x of obs?.result?.breakdown || []) {
+    const name = clean(x.service), date = String(x.bin || '').slice(0, 10);
+    if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const l = (out.logs[name] ??= { events: {}, bytes: {} });
+    l.events[date] = num(l.events[date]) + num(x.count);
+    l.bytes[date] = num(l.bytes[date]) + num(x.eventSize);
   }
   return out;
 }

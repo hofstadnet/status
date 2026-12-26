@@ -293,3 +293,5 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .mline.c6 { stroke: var(--c6); } .mdot.c6, .sw.c6 { fill: var(--c6); background: var(--c6); }
 .mline.c7 { stroke: var(--c7); } .mdot.c7, .sw.c7 { fill: var(--c7); background: var(--c7); }
 .mline.c8 { stroke: var(--c8); } .mdot.c8, .sw.c8 { fill: var(--c8); background: var(--c8); }
+@media (max-width: 560px) { .cost .figs { grid-template-columns: 1fr; } .cost .wide { display: none; } }
+.cost td.num { white-space: nowrap; }

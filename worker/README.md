@@ -119,6 +119,13 @@ tallene på nytt.
 - **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
   det var eieren, en bruker eller systemet, aldri hvem. Statussiden lagrer bare siste rapport per tjeneste, så loggen
   lever ikke lenger her enn i tjenesten selv.
+- **Kostnad:** beregnet kostnad hittil i måneden og anslag for hele måneden (`src/cost.js`), per type (Workers kall
+  og CPU-tid, D1 lest, skrevet og lagret, R2, logger) og per tjeneste, med det planen har med trukket fra. Prisene står
+  bare i `PRICES` med datoen de ble hentet, og må rettes der når Cloudflare endrer dem. Det er et anslag av
+  listeprisene, ikke fakturaen. «Hva om» viser kostnaden med 2, 5 og 10 ganger så mye bruk og hvilke grenser som da
+  passeres. Budsjettet står i `BUDGET_USD` i `wrangler.jsonc`, og når anslaget passerer det, varsler fanen og loggen
+  (`hofstadnet.cost.budget`). Tallene kommer fra samme henting som Metning, pluss CPU-tid og loggmengde
+  (Workers Observability), uten nye skrivinger.
 - **Metning:** bruken av kontoen hos Cloudflare mot det Workers Paid har med (kall, skrevne og leste rader i D1,
   lagring i D1 og R2, R2-operasjoner), brukt hittil i måneden og anslag ved månedsslutt (snittet siste 7 dager).
   Skrevne rader vises per database som fast drift (medianen per dag siste 14 dager) og engangsjobber (det som er over).

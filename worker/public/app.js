@@ -521,6 +521,52 @@ function usagePanel(u, missing) {
   return box;
 }
 
+// ---- Kostnad (FinOps) ----
+// Beregnet av listeprisene og bruken (src/cost.js), ikke fakturaen. Bare det som er over planen koster ekstra.
+
+const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD`);
+const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
+const amountText = (kind, v) => (kind === 'bytes' ? bytesText(v) : kind === 'ms' ? `${countText(v)} ms` : countText(v));
+
+function costPanel(c, missing) {
+  const w = el('div', 'cost');
+  if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
+  if (!c) { w.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return w; }
+  const b = c.budget;
+  const card = el('article', `card lvl-${b.over ? 'degraded' : 'up'}`);
+  const dl = el('dl', 'figs');
+  dl.append(fig('Hittil i måneden', usd(c.used)), fig('Anslag for måneden', usd(c.projected)),
+    fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));
+  card.append(dl);
+  if (b.over) card.append(el('p', 'health', `Anslaget for måneden er over budsjettet på ${usd(b.amount)}.`));
+  card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra. Anslaget bruker snittet av de siste 7 dagene for resten av måneden.`));
+  w.append(card);
+
+  w.append(el('h3', 'sub', 'Per type'));
+  w.append(table([['Type'], ['Anslag for måneden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
+    c.items.map((x) => [{ text: x.label }, { text: amountText(x.kind, x.projected_amount), cls: 'num' }, { text: amountText(x.kind, x.included), cls: 'num wide' },
+      { node: badge(shareLevel(x.share), true, pct(x.share == null ? null : x.share * 100, 0)) }, { text: usd(x.cost_projected), cls: 'num' }])));
+  if (c.logs_missing) w.append(el('p', 'quiet', 'Loggene mangler i tallene (Workers Observability svarte ikke).'));
+
+  w.append(el('h3', 'sub', 'Per tjeneste'));
+  const svc = Object.entries(c.by_service).sort((a, x) => x[1] - a[1]);
+  const share = (id) => { const t = c.items.find((x) => x.id === id); const all = Object.values(t?.usage_by || {}).reduce((s, v) => s + v, 0); return (k) => (all ? pct((t.usage_by[k] || 0) / all * 100, 0) : '–'); };
+  const wr = share('d1_rows_written'), rq = share('workers_requests');
+  w.append(table([['Tjeneste'], ['Over planen', 'num'], ['Skrevne rader', 'num'], ['Kall', 'num']],
+    (svc.length ? svc : [['other', 0]]).map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: usd(v), cls: 'num' }, { text: wr(k), cls: 'num' }, { text: rq(k), cls: 'num' }])));
+  w.append(el('p', 'quiet', 'Kostnaden over planen fordeles etter hvor mye hver tjeneste brukte. Andelene viser hvem som driver bruken også når den er gratis.'));
+
+  w.append(el('h3', 'sub', 'Hva om bruken øker'));
+  const label = (id) => c.items.find((x) => x.id === id)?.label || id;
+  w.append(table([['Bruk'], ['Per måned', 'num'], ['Grenser i planen som passeres']],
+    c.scenarios.map((s) => [{ text: s.factor === 1 ? 'Som nå' : `${s.factor} ganger` }, { text: usd(s.total), cls: 'num' }, { text: s.over.length ? s.over.map(label).join(', ') : 'Ingen' }])));
+  const near = c.items.filter((x) => x.headroom != null && x.headroom < 20).sort((a, x) => a.headroom - x.headroom);
+  if (near.length) {
+    w.append(el('p', 'quiet', `Når grensene nås: ${near.map((x) => `${x.label} ved ${x.headroom < 1 ? 'dagens bruk (alt passert)' : `${nf(1).format(x.headroom)} ganger dagens bruk`}`).join('. ')}.`));
+  }
+  return w;
+}
+
 function expiryPanel(x) {
   if (!x) return el('p', 'quiet', 'Ikke hentet ennå.');
   const lvl = (i) => (i.days_left == null ? 'unknown' : i.days_left < 0 ? 'down' : i.days_left <= i.notify_days ? 'degraded' : 'up');
@@ -684,6 +730,7 @@ async function showAdvanced() {
     dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);
     $('#events').replaceChildren(eventLog(live));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
+    $('#cost').replaceChildren(costPanel(s.cost, s.usage_missing));
     $('#expiry').replaceChildren(expiryPanel(s.expiry));
     if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     $('#adv-parts').hidden = false;
@@ -711,7 +758,7 @@ async function showAdvanced() {
 function view() { return location.hash.startsWith('#/avansert') ? 'advanced' : 'overview'; }
 
 // Underfanene i Avansert har egne adresser (#/avansert/jobber og så videre), så de kan lenkes til og bokmerkes
-const TABS = ['oversikt', 'jobber', 'malinger', 'metning', 'avhengigheter', 'logg'];
+const TABS = ['oversikt', 'jobber', 'malinger', 'metning', 'kostnad', 'avhengigheter', 'logg'];
 function tab() { const t = (location.hash.split('?')[0].split('/')[2]) || 'oversikt'; return TABS.includes(t) ? t : 'oversikt'; }
 function showTab() {
   const t = tab();
