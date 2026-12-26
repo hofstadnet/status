@@ -187,6 +187,18 @@ Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så
 - Grenser: 60 kall i minuttet per token og 300 fra samme adresse (bindingene `API_LIMIT` og `IP_LIMIT`), og 2000 i
   døgnet per token. Loggene får aldri tokenet, e-postadressen eller innhold fra forespørselen.
 
+### Under en sti
+
+Siden kan også stå under en sti på en annen adresse, for eksempel `/status/` på en samlet side, i tillegg til på
+status.hofstad.net. Det er forberedt, men ikke tatt i bruk. Den samlede siden sender da `/status/…` videre hit uten
+stien, så Workeren ser de samme adressene som før. Derfor:
+
+- Egne filer og API-et nås relativt i `public/`: `style.css` og `api/v1/services`, ikke `/style.css`. Alle sidene
+  ligger øverst, så relative adresser gir samme resultat som før på egen adresse.
+  `tests/unit/basepath.test.mjs` stopper adresser fra roten.
+- Svar som sender videre, har relativ `Location` (`../#/avansert` fra `/api/login`).
+- Unntak: `/cdn-cgi/access/…` hører til innloggingen på verten og står fra roten.
+
 ## Kommandoer
 
 | Kommando            | Når                                                                                    |

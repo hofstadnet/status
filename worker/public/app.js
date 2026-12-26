@@ -49,7 +49,7 @@ function fig(label, value) {
 
 async function getJson(url, opts = {}) {
   // Hvert kall til API-et får en ny sporings-ID, så en feil kan slås opp i loggene (trace.js)
-  const tp = url.startsWith('/api/') ? traceparent() : null;
+  const tp = url.startsWith('api/') ? traceparent() : null;
   const r = await fetch(url, { headers: { Accept: 'application/json', ...(tp ? { traceparent: tp } : {}) }, cache: 'no-store', ...opts });
   // Med redirect: 'manual' blir omdirigeringen fra Access (ikke innlogget) status 0
   if (r.type === 'opaqueredirect') { const e = new Error('Ikke innlogget'); e.status = 0; throw e; }
@@ -128,7 +128,7 @@ function incidentRow(i) {
 }
 
 async function showOverview() {
-  const s = await getJson('/status.json');
+  const s = await getJson('status.json');
   const hero = $('#hero');
   hero.className = `hero lvl-${s.overall}`;
   hero.querySelector('.sym').textContent = (LEVEL[s.overall] || LEVEL.unknown)[0];
@@ -291,7 +291,7 @@ async function dashboard(nameOf) {
   dashNames = nameOf;
   const box = $('#dash');
   let cat;
-  try { cat = await getJson('/api/v1/metrics'); } catch (e) { box.replaceChildren(el('p', 'quiet', `Fikk ikke hentet måletallene.${codeText(e)}`)); return; }
+  try { cat = await getJson('api/v1/metrics'); } catch (e) { box.replaceChildren(el('p', 'quiet', `Fikk ikke hentet måletallene.${codeText(e)}`)); return; }
   const metrics = cat.metrics;
   if (!metrics.length) { box.replaceChildren(el('p', 'quiet', 'Ingen måletall ennå.')); return; }
   const st = dashState();
@@ -335,7 +335,7 @@ async function dashboard(nameOf) {
     const q = new URLSearchParams({ metric: st.m, from: String(from), to: String(to) });
     if (st.e) q.set('entity', st.e);
     out.replaceChildren(el('p', 'quiet', 'Henter …'));
-    try { out.replaceChildren(multiChart(await getJson(`/api/v1/series?${q}`), days)); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet serien.${codeText(e)}`)); }
+    try { out.replaceChildren(multiChart(await getJson(`api/v1/series?${q}`), days)); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet serien.${codeText(e)}`)); }
   };
   mSel.addEventListener('change', () => { st.e = ''; fillEntities(); load(); });
   eSel.addEventListener('change', load);
@@ -566,7 +566,7 @@ function forecastPanel() {
     const v = Math.max(-90, Math.min(1000, Number(input.value) || 0));
     forecastExtra = v;
     out.replaceChildren(el('p', 'quiet', 'Regner …'));
-    try { out.replaceChildren(...forecastView(await getJson(`/api/v1/forecast?extra=${v}`))); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
+    try { out.replaceChildren(...forecastView(await getJson(`api/v1/forecast?extra=${v}`))); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
   }
   box.append(form, out);
   load();
@@ -731,7 +731,7 @@ function expiryForm(item, done) {
   const cancel = el('button', 'btn', 'Avbryt'); cancel.type = 'button';
   form.append(save, cancel);
   if (item) { const del = el('button', 'btn', 'Slett'); del.type = 'button'; form.append(del);
-    del.addEventListener('click', async () => { if (!window.confirm(`Slette «${item.name}» fra lista?`)) return; try { await sendJson(`/api/v1/expiry/${item.id}`, 'DELETE'); done(true); } catch (e) { msg.textContent = `Fikk ikke slettet. ${e.message}${codeText(e)}`; } }); }
+    del.addEventListener('click', async () => { if (!window.confirm(`Slette «${item.name}» fra lista?`)) return; try { await sendJson(`api/v1/expiry/${item.id}`, 'DELETE'); done(true); } catch (e) { msg.textContent = `Fikk ikke slettet. ${e.message}${codeText(e)}`; } }); }
   const msg = el('p', 'quiet');
   form.append(msg);
   cancel.addEventListener('click', () => done(false));
@@ -741,7 +741,7 @@ function expiryForm(item, done) {
     d.notify_days = d.notify_days === '' ? null : Number(d.notify_days);
     if (item) d.id = item.id;
     save.disabled = true;
-    try { await sendJson('/api/v1/expiry', 'POST', d); done(true); } catch (e) { msg.textContent = `Fikk ikke lagret. ${e.message}${codeText(e)}`; save.disabled = false; }
+    try { await sendJson('api/v1/expiry', 'POST', d); done(true); } catch (e) { msg.textContent = `Fikk ikke lagret. ${e.message}${codeText(e)}`; save.disabled = false; }
   });
   return form;
 }
@@ -784,7 +784,7 @@ function expiryPanel(x) {
   const lvl = (i) => (i.days_left == null ? 'unknown' : i.days_left < 0 ? 'down' : i.days_left <= i.notify_days ? 'degraded' : 'up');
   const w = el('div');
   const edit = el('div');
-  const reload = async (changed) => { edit.replaceChildren(); if (changed) { try { const s = await getJson('/api/v1/services'); $('#expiry').replaceChildren(expiryPanel(s.expiry)); } catch { /* vises ved neste oppdatering */ } } };
+  const reload = async (changed) => { edit.replaceChildren(); if (changed) { try { const s = await getJson('api/v1/services'); $('#expiry').replaceChildren(expiryPanel(s.expiry)); } catch { /* vises ved neste oppdatering */ } } };
   const open = (item) => { edit.replaceChildren(expiryForm(item, reload)); edit.querySelector('input')?.focus(); };
   const show = (item) => { setPunkt(item.id); edit.replaceChildren(expiryDetail(item, () => open(item))); edit.querySelector('h3')?.scrollIntoView({ block: 'nearest' }); };
   if (items.length) {
@@ -799,7 +799,7 @@ function expiryPanel(x) {
   const add = el('button', 'btn small', 'Legg til'); add.type = 'button'; add.addEventListener('click', () => open(null));
   const test = el('button', 'btn small', 'Send testvarsel'); test.type = 'button';
   const out = el('span', 'quiet');
-  test.addEventListener('click', async () => { test.disabled = true; try { const r = await sendJson('/api/v1/expiry/test', 'POST'); out.textContent = r.test ? ' Sendt. Se e-posten.' : ` Ikke sendt: ${r.skipped}.`; } catch (e) { out.textContent = ` Fikk ikke sendt. ${e.message}${codeText(e)}`; } test.disabled = false; });
+  test.addEventListener('click', async () => { test.disabled = true; try { const r = await sendJson('api/v1/expiry/test', 'POST'); out.textContent = r.test ? ' Sendt. Se e-posten.' : ` Ikke sendt: ${r.skipped}.`; } catch (e) { out.textContent = ` Fikk ikke sendt. ${e.message}${codeText(e)}`; } test.disabled = false; });
   // Lasten ned lista som fil, som egen kopi (sikkerhetskopien til R2 kommer ved neste fornyelse av tokenene)
   const dl = el('button', 'btn small', 'Last ned lista'); dl.type = 'button';
   dl.addEventListener('click', () => {
@@ -817,7 +817,7 @@ function expiryPanel(x) {
     let body;
     try { body = JSON.parse(await f.text()); } catch { out.textContent = ' Fila er ikke gyldig JSON.'; return; }
     try {
-      const r = await sendJson('/api/v1/expiry/import', 'POST', body);
+      const r = await sendJson('api/v1/expiry/import', 'POST', body);
       const bad = r.errors?.length ? ` Ikke lest inn: ${r.errors.map((e) => `${e.name || 'uten navn'} (${e.error})`).join(', ')}.` : '';
       await reload(true);
       $('#expiry .expiry-bar span.quiet')?.replaceChildren(document.createTextNode(` Lest inn ${r.saved} punkter.${bad}`));
@@ -918,7 +918,7 @@ function tracePanel() {
     if (!/^[0-9a-f]{8,32}$/.test(id)) { out.replaceChildren(el('p', 'quiet', 'Feilkoden er 8 til 32 tegn med 0–9 og a–f.')); return; }
     out.replaceChildren(el('p', 'quiet', 'Søker …'));
     try {
-      const r = await getJson(`/api/v1/trace/${id}`);
+      const r = await getJson(`api/v1/trace/${id}`);
       if (r.error) { out.replaceChildren(el('p', 'quiet', r.error)); return; }
       if (!r.events.length) { out.replaceChildren(el('p', 'quiet', 'Fant ingenting de siste 7 dagene. Koden kan være eldre, eller fra et kall som ikke ble logget.')); return; }
       const first = r.events.find((x) => x.severity_text === 'ERROR') || r.events[0];
@@ -956,14 +956,14 @@ function tokenPanel() {
 
   const load = async () => {
     try {
-      const r = await getJson('/api/v1/tokens');
+      const r = await getJson('api/v1/tokens');
       if (!r.tokens.length) { list.replaceChildren(el('p', 'quiet', 'Ingen tokener ennå.')); return; }
       list.replaceChildren(table([['Navn'], ['Token'], ['Laget'], ['Utløper'], ['Sist brukt'], ['Kall i dag', 'num'], ['', 'num']], r.tokens.map((t) => {
         const del = el('button', 'btn small copy', 'Trekk tilbake'); del.type = 'button';
         del.setAttribute('aria-label', `Trekk tilbake ${t.name}`);
         del.addEventListener('click', async () => {
           del.disabled = true;
-          try { await sendJson(`/api/v1/tokens/${t.id}`, 'DELETE'); await load(); } catch (e) { msg.textContent = `Fikk ikke trukket tilbake tokenet: ${e.message}`; del.disabled = false; }
+          try { await sendJson(`api/v1/tokens/${t.id}`, 'DELETE'); await load(); } catch (e) { msg.textContent = `Fikk ikke trukket tilbake tokenet: ${e.message}`; del.disabled = false; }
         });
         const expired = t.expires_at < Date.now();
         return [{ text: t.name }, { text: t.hint, cls: 'mono' }, { text: when(t.created_at) }, { text: expired ? 'Utløpt' : when(t.expires_at) },
@@ -976,7 +976,7 @@ function tokenPanel() {
     ev.preventDefault();
     btn.disabled = true; msg.textContent = '';
     try {
-      const t = await sendJson('/api/v1/tokens', 'POST', { name: name.value, days: Number(days.value) });
+      const t = await sendJson('api/v1/tokens', 'POST', { name: name.value, days: Number(days.value) });
       const origin = location.origin;
       const config = JSON.stringify({ mcpServers: { 'hofstadnet-status': { type: 'http', url: `${origin}/mcp`, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
       const code = el('code', 'mono token-value', t.token);
@@ -1029,7 +1029,7 @@ async function showErrorDetail(service, action) {
   box.replaceChildren(el('h2', null, `${svcName(service)}: ${eventText({ action })}`), el('p', 'quiet', 'Søker i loggene …'));
   box.scrollIntoView({ block: 'start' });
   try {
-    const d = await getJson(`/api/v1/errors?service=${encodeURIComponent(service)}&action=${encodeURIComponent(action)}`);
+    const d = await getJson(`api/v1/errors?service=${encodeURIComponent(service)}&action=${encodeURIComponent(action)}`);
     box.replaceChildren(...errorDetailView(d, service, action));
   } catch (e) { box.replaceChildren(el('h2', null, eventText({ action })), el('p', 'quiet', `Fikk ikke hentet detaljene.${codeText(e)}`)); }
 }
@@ -1223,7 +1223,7 @@ function serviceCard(s) {
 
 async function showAdvanced() {
   try {
-    const s = await getJson('/api/v1/services', { redirect: 'manual' });
+    const s = await getJson('api/v1/services', { redirect: 'manual' });
     // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
     window.HnSso?.signedIn();
     $('#login').hidden = true;
