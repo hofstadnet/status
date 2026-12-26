@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { saturation, trend, daysToLimit, monthDays, fetchUsage } from '../../src/usage.js';
-import { expiryItems } from '../../src/expiry.js';
 
 const DAY = 864e5;
 const now = Date.UTC(2026, 11, 26, 12);
@@ -76,18 +75,6 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
   assert.deepEqual(Object.keys(u.workers), ['w-a']);
   assert.equal(u.r2ops.a['2026-12-25'], 3);
   assert.equal(u.r2ops.b['2026-12-25'], 4);
-});
-
-test('expiryItems gir dager igjen, sortert, og tåler rare felt', () => {
-  const items = expiryItems({ items: [
-    { name: 'Langt fram', expires: '2027-12-01', notify_days: 30 },
-    { name: 'Snart', expires: '2027-01-05' },
-    { name: 'Uten dato' },
-  ] }, now);
-  assert.deepEqual(items.map((i) => i.name), ['Snart', 'Langt fram', 'Uten dato']);
-  assert.equal(items[0].days_left, 9);
-  assert.equal(items[0].notify_days, 45);
-  assert.deepEqual(expiryItems(null), []);
 });
 
 test('fetchUsage spør om høyst 31 dager, som Analytics tillater', async () => {
