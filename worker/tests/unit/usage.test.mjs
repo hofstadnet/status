@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { saturation, trend, daysToLimit, monthDays, fetchUsage } from '../../src/usage.js';
+import { expiryItems } from '../../src/expiry.js';
+
+const DAY = 864e5;
+const now = Date.UTC(2026, 11, 26, 12);
+const day = (n) => new Date(now - n * DAY).toISOString().slice(0, 10);
+
+function usage() {
+  const written = {}, read = {}, req = {}, bytes = {};
+  for (let i = 0; i <= 30; i++) { written[day(i)] = 1000; read[day(i)] = 5000; req[day(i)] = 200; bytes[day(i)] = 1e9 + (30 - i) * 1e7; }
+  written[day(2)] = 2_000_000; // engangsjobb
+  return { at: now, d1: { 'db-a': { bytes: 3e8, written, read }, 'db-b': { bytes: 1e6, written: {}, read: {} } }, workers: { 'w-a': { requests: req, errors: {} } },
+    r2: { 'bucket-a': { bytes, objects: {} } }, r2ops: { a: { [day(1)]: 10 }, b: { [day(1)]: 100 } } };
+}
+
+test('monthDays teller dagene hittil og dem som er igjen', () => {
+  const m = monthDays(now);
+  assert.equal(m.days.length, 26);
+  assert.equal(m.left, 5);
+  assert.equal(m.days[0], '2026-12-01');
+});
+
+test('trend og daysToLimit gir vekst og usikkerhet, og ingen anslag med kort historikk', () => {
+  const t = trend([[0, 1], [1, 2], [2, 3]]);
+  assert.equal(t.slope, 1);
+  assert.equal(t.r2, 1);
+  assert.equal(daysToLimit([1, 2, 3], 10).days, null);
+  const f = daysToLimit([1, 2, 3, 4, 5, 6, 7, 8], 18);
+  assert.equal(f.days, 10);
+  assert.equal(daysToLimit([5, 5, 5, 5, 5, 5, 5], 10).days, null);
+});
+
+test('saturation regner brukt, anslag og andel, og skiller fast drift fra engangsjobber', () => {
+  const s = saturation(usage(), now);
+  const w = s.items.find((x) => x.id === 'd1_rows_written');
+  assert.equal(w.used, 25 * 1000 + 2_000_000);
+  assert.ok(w.projected > w.used);
+  assert.equal(w.limit, 50e6);
+  const a = s.writers.find((x) => x.name === 'db-a');
+  assert.equal(a.steady_per_day, 1000);
+  assert.equal(a.one_off, 2_000_000 - 1000);
+  const big = s.items.find((x) => x.id === 'd1_db_max');
+  assert.equal(big.what, 'db-a');
+  const r2 = s.items.find((x) => x.id === 'r2_storage');
+  assert.ok(r2.forecast.days > 0 && r2.forecast.r2 > 0.99);
+  assert.equal(s.days.length, 30);
+  assert.equal(saturation(null), null);
+});
+
+test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', async () => {
+  assert.equal(await fetchUsage({}), null);
+  const calls = [];
+  const fetcher = async (url, opt) => {
+    calls.push(url);
+    if (url.endsWith('/graphql')) {
+      return new Response(JSON.stringify({ data: { viewer: { accounts: [{
+        d1: [{ sum: { rowsRead: 10, rowsWritten: 5 }, dimensions: { date: '2026-12-25', databaseId: 'u1' } }, { sum: { rowsRead: 1, rowsWritten: 1 }, dimensions: { date: '2026-12-25', databaseId: 'gone' } }],
+        w: [{ sum: { requests: 7, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: 'w-a' } }, { sum: { requests: 1, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: '__unknown__' } }],
+        r2: [{ max: { payloadSize: 99, objectCount: 2 }, dimensions: { date: '2026-12-25', bucketName: 'b' } }],
+        ops: [{ sum: { requests: 3 }, dimensions: { date: '2026-12-25', actionType: 'PutObject' } }, { sum: { requests: 4 }, dimensions: { date: '2026-12-25', actionType: 'GetObject' } }],
+      }] } } }));
+    }
+    return new Response(JSON.stringify({ result: [{ uuid: 'u1', name: 'db-a', file_size: 1234 }, { uuid: 'u2', name: 'bad name<>', file_size: 1 }] }));
+  };
+  const u = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(Object.keys(u.d1), ['db-a']);
+  assert.equal(u.d1['db-a'].written['2026-12-25'], 5);
+  assert.deepEqual(Object.keys(u.workers), ['w-a']);
+  assert.equal(u.r2ops.a['2026-12-25'], 3);
+  assert.equal(u.r2ops.b['2026-12-25'], 4);
+});
+
+test('expiryItems gir dager igjen, sortert, og tåler rare felt', () => {
+  const items = expiryItems({ items: [
+    { name: 'Langt fram', expires: '2027-12-01', notify_days: 30 },
+    { name: 'Snart', expires: '2027-01-05' },
+    { name: 'Uten dato' },
+  ] }, now);
+  assert.deepEqual(items.map((i) => i.name), ['Snart', 'Langt fram', 'Uten dato']);
+  assert.equal(items[0].days_left, 9);
+  assert.equal(items[0].notify_days, 45);
+  assert.deepEqual(expiryItems(null), []);
+});

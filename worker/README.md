@@ -75,6 +75,15 @@ airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på s
 - **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
   det var eieren, en bruker eller systemet, aldri hvem. Statussiden lagrer bare siste rapport per tjeneste, så loggen
   lever ikke lenger her enn i tjenesten selv.
+- **Metning:** bruken av kontoen hos Cloudflare mot det Workers Paid har med (kall, skrevne og leste rader i D1,
+  lagring i D1 og R2, R2-operasjoner), brukt hittil i måneden og anslag ved månedsslutt (snittet siste 7 dager).
+  Skrevne rader vises per database som fast drift (medianen per dag siste 14 dager) og engangsjobber (det som er over).
+  For R2 står når grensen nås med dagens vekst, og hvor sikkert det er (r²); under 7 dager historikk gis ikke noe
+  anslag. Hentes én gang i timen fra GraphQL Analytics og D1-listen med lesetokenet `CF_ANALYTICS_TOKEN` (tokenet
+  `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
+  Grensene står i `src/usage.js` (`PLAN`). Bare tall og navn på egne databaser, Workere og bøtter.
+- **Det som utløper:** `expiry.json` fra det offentlige repoet hofstadnet/operations, med dager igjen. Hentes én gang
+  i timen (`app_kv` `expiry`).
 
 ## Kommandoer
 

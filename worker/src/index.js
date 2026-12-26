@@ -13,6 +13,8 @@ import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
 import { runProbes, trimProbes, probeSeries } from './probe.js';
+import { fetchUsage, saturation } from './usage.js';
+import { fetchExpiry } from './expiry.js';
 import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
 const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
@@ -45,8 +47,13 @@ async function handleApi(req, env) {
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
   if (path === '/api/v1/services') {
-    const [list, probes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB)]);
-    return json({ generated: new Date().toISOString(), services: list, probes });
+    const [list, probes, usage, expiry] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
+      getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry')]);
+    return json({
+      generated: new Date().toISOString(), services: list, probes,
+      usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
+      expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
+    });
   }
   return json({ error: 'Ikke funnet' }, 404);
 }
@@ -93,6 +100,14 @@ export default {
       } catch (e) {
         console.log(JSON.stringify({ msg: 'upptime', ok: false, error: e?.name || 'Error' }));
       } }
+      // Bruken hos Cloudflare og det som utløper endrer seg sakte: én gang i timen, én skriving hver
+      if (minute < 5) {
+        try {
+          const u = await fetchUsage(env);
+          if (u) await putKv(env.STATUS_DB, 'usage', u);
+        } catch (e) { console.log(JSON.stringify({ msg: 'bruk', ok: false, error: e?.name || 'Error' })); }
+        try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { console.log(JSON.stringify({ msg: 'utløp', ok: false, error: e?.name || 'Error' })); }
+      }
       if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }
     })());
   },

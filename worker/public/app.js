@@ -262,6 +262,87 @@ function jobsTable(services) {
       { text: j.n == null ? '–' : nf(0).format(j.n), cls: 'num' }, { text: next(j) }, { text: j.error || '' }]));
 }
 
+// ---- Metning: bruken av kontoen mot det planen har med ----
+
+const bytesText = (v) => {
+  if (v == null) return '–';
+  const u = ['B', 'kB', 'MB', 'GB', 'TB']; let i = 0, x = v;
+  while (x >= 1000 && i < u.length - 1) { x /= 1000; i++; }
+  return `${nf(x < 10 && i ? 1 : 0).format(x)} ${u[i]}`;
+};
+const countText = (v) => {
+  if (v == null) return '–';
+  if (v >= 1e9) return `${nf(1).format(v / 1e9)} mrd.`;
+  if (v >= 1e6) return `${nf(1).format(v / 1e6)} mill.`;
+  return nf(0).format(Math.round(v));
+};
+// Andel av grensen: under 70 % i orden, til 100 % advarsel, over er rødt
+const shareLevel = (x) => (x == null ? 'unknown' : x >= 1 ? 'down' : x >= 0.7 ? 'degraded' : 'up');
+
+function meter(share, projShare) {
+  const W = 200, H = 10, w = (v) => Math.max(0, Math.min(1, v)) * W;
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'meter', 'aria-hidden': 'true' });
+  g.append(svg('rect', { x: 0, y: 0, width: W, height: H, rx: 4, class: 'meter-bg' }));
+  if (projShare != null && projShare > share) g.append(svg('rect', { x: 0, y: 0, width: w(projShare), height: H, rx: 4, class: `meter-proj s-${shareLevel(projShare)}` }));
+  g.append(svg('rect', { x: 0, y: 0, width: Math.max(w(share), share > 0 ? 2 : 0), height: H, rx: 4, class: `meter-used s-${shareLevel(share)}` }));
+  return g;
+}
+
+function forecastText(f) {
+  if (!f) return '';
+  if (f.n < 7) return 'For kort historikk til anslag.';
+  if (f.days == null) return 'Vokser ikke.';
+  const sure = f.r2 >= 0.8 ? 'jevn vekst' : f.r2 >= 0.4 ? 'ujevn vekst, usikkert' : 'svært ujevn, bare et grovt anslag';
+  const wk = f.days / 7;
+  return `Med dagens vekst nås grensen om ${wk >= 104 ? 'mer enn to år' : wk >= 8 ? `ca. ${nf(0).format(wk)} uker` : `ca. ${nf(0).format(f.days)} dager`} (${sure}).`;
+}
+
+function usagePanel(u, missing) {
+  const box = el('div', 'usage');
+  if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
+  if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
+  const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : countText(v));
+  const rows = u.items.map((it) => {
+    const shareUsed = it.used / it.limit, shareProj = it.projected == null ? null : it.projected / it.limit;
+    const lvl = shareLevel(shareProj ?? shareUsed);
+    const cell = el('div', 'meter-cell');
+    cell.append(meter(shareUsed, shareProj));
+    const note = [it.what ? `(${it.what})` : '', it.forecast ? forecastText(it.forecast) : ''].filter(Boolean).join(' ');
+    return [{ text: it.label + (it.per === 'month' ? ' denne måneden' : '') }, { node: cell },
+      { text: fmt(it, it.used), cls: 'num' }, { text: it.projected == null ? '–' : fmt(it, it.projected), cls: 'num' },
+      { text: fmt(it, it.limit), cls: 'num' }, { node: badge(lvl, true, pct((shareProj ?? shareUsed) * 100, 0)) }, { text: note }];
+  });
+  box.append(table([['Grense'], ['Brukt og anslått'], ['Brukt', 'num'], ['Anslag ved månedsslutt', 'num'], ['Med i planen', 'num'], ['Andel'], ['Merknad']], rows));
+  box.append(el('p', 'quiet', `Anslaget legger snittet for de siste 7 dagene til resten av måneden (${u.month_days_left} dager igjen). Faktureringen følger abonnementsdatoen, så det er omtrentlig. Hentet ${when(u.at)}.`));
+
+  // D1-skrivingene: fast drift (medianen per dag) og engangsjobber (det som er over), per database
+  box.append(el('h3', null, 'Skrevne rader i D1 per database'));
+  box.append(table([['Database'], ['Denne måneden', 'num'], ['Fast drift per dag', 'num'], ['Engangsjobber', 'num'], ['Størrelse', 'num']],
+    u.writers.filter((w) => w.month || w.bytes).map((w) => [{ text: w.name }, { text: countText(w.month), cls: 'num' }, { text: countText(w.steady_per_day), cls: 'num' },
+      { text: countText(w.one_off), cls: 'num' }, { text: bytesText(w.bytes), cls: 'num' }])));
+  box.append(el('p', 'quiet', 'Fast drift er medianen per dag de siste 14 dagene. Engangsjobber er det som kom over den, som innhenting av historikk.'));
+  const charts = el('div', 'charts');
+  const total = u.days.map((d, i) => ({ label: shortDay(d), value: u.writers.reduce((t, w) => t + (w.per_day[i] || 0), 0) }));
+  charts.append(chart('Skrevne rader i D1 per dag, alle databaser', total, { fmt: countText }));
+  const req = u.days.map((d, i) => ({ label: shortDay(d), value: u.scripts.reduce((t, w) => t + (w.per_day[i] || 0), 0) }));
+  charts.append(chart('Kall til Workere per dag, alle', req, { fmt: countText }));
+  const r2 = u.days.map((d, i) => { const v = u.buckets.map((b) => b.per_day[i]).filter((x) => x != null); return { label: shortDay(d), value: v.length ? v.reduce((t, x) => t + x, 0) : null }; });
+  charts.append(chart('Lagring i R2', r2, { kind: 'line', fmt: bytesText }));
+  box.append(charts);
+  return box;
+}
+
+function expiryPanel(x) {
+  if (!x) return el('p', 'quiet', 'Ikke hentet ennå.');
+  const lvl = (i) => (i.days_left == null ? 'unknown' : i.days_left < 0 ? 'down' : i.days_left <= i.notify_days ? 'degraded' : 'up');
+  const w = el('div');
+  w.append(table([['Hva'], ['Utløper'], ['Dager igjen', 'num'], ['Tilstand'], ['Fornyes']],
+    x.items.map((i) => [{ text: i.name }, { text: i.expires || '–' }, { text: i.days_left == null ? '–' : nf(0).format(i.days_left), cls: 'num' },
+      { node: badge(lvl(i), true, i.days_left == null ? 'Ukjent' : i.days_left < 0 ? 'Utløpt' : i.days_left <= i.notify_days ? 'Snart' : 'I orden') }, { text: i.renew || '' }])));
+  w.append(el('p', 'quiet', `Fra expiry.json i hofstadnet/operations, som også varsler før noe går ut. Hentet ${when(x.at)}.`));
+  return w;
+}
+
 // ---- Samlet logg: revisjon og feil fra alle tjenestene ----
 
 const EVENT_TEXT = {
@@ -379,6 +460,8 @@ async function showAdvanced() {
     $('#jobs').replaceChildren(jobsTable(live));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     $('#events').replaceChildren(eventLog(live));
+    $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
+    $('#expiry').replaceChildren(expiryPanel(s.expiry));
     $('#adv-parts').hidden = false;
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {

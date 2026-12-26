@@ -229,3 +229,18 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .filters label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); }
 .filters select { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: inherit; }
 #jobs td:last-child, #events td:nth-child(4) { white-space: normal; min-width: 12ch; }
+
+/* Metning: én stolpe per grense. Mørk del er brukt, lys del anslaget ved månedsslutt. Andelen står også som tekst. */
+.meter-cell { min-width: 140px; }
+.meter { display: block; width: 100%; max-width: 220px; height: 10px; }
+.meter-bg { fill: var(--line); }
+.meter-used.s-up { fill: var(--ok); }
+.meter-used.s-degraded { fill: var(--warn); }
+.meter-used.s-down { fill: var(--bad); }
+.meter-proj { fill-opacity: .35; }
+.meter-proj.s-up { fill: var(--ok); }
+.meter-proj.s-degraded { fill: var(--warn); }
+.meter-proj.s-down { fill: var(--bad); }
+.usage h3 { font: 700 16px/1.2 var(--display); color: var(--ink); margin: 18px 4px 8px; }
+#usage td:last-child { white-space: normal; min-width: 16ch; }
+#usage td.num, #expiry td.num { white-space: nowrap; }
