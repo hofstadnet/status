@@ -20,7 +20,7 @@ import { runProbes, trimProbes, probeSeries } from './probe.js';
 import { fetchUsage, saturation } from './usage.js';
 import { costs } from './cost.js';
 import { forecast, appendHist } from './forecast.js';
-import { fetchExpiry } from './expiry.js';
+import { listExpiry, saveExpiry, deleteExpiry, seedExpiry, notifyExpiry } from './expiry.js';
 import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema, transitions } from './store.js';
 import { parseErrorQuery, errorDetail } from './errors.js';
 
@@ -52,6 +52,23 @@ async function handleApi(req, env, trace) {
   }
   // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
+  // Det som utløper: eieren endrer lista i Avansert. Bare fra siden selv (Origin), så en annen side ikke kan sende
+  // skjemaet med innloggingen til eieren.
+  const ex = /^\/api\/v1\/expiry(?:\/([a-z0-9-]{1,60}|test))?$/.exec(path);
+  if (ex && req.method !== 'GET') {
+    if (req.headers.get('Origin') !== url.origin) return json({ error: 'Ikke tillatt' }, 403);
+    if (req.method === 'POST' && ex[1] === 'test') return json(await notifyExpiry(env, { test: true }));
+    if (req.method === 'POST' && !ex[1]) {
+      let body = null;
+      try { body = JSON.parse((await req.text()).slice(0, 4000)); } catch { return json({ error: 'Ugyldig JSON' }, 400); }
+      const out = await saveExpiry(env.STATUS_DB, body);
+      if (out.error) return json(out, 400);
+      log('hofstadnet.expiry.saved', {});
+      return json(out);
+    }
+    if (req.method === 'DELETE' && ex[1] && ex[1] !== 'test') return json(await deleteExpiry(env.STATUS_DB, ex[1]));
+    return json({ error: 'Ikke tillatt' }, 405);
+  }
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
   // Slå opp en feilkode fra en av sidene i loggene til alle tjenestene
@@ -61,12 +78,12 @@ async function handleApi(req, env, trace) {
   }
   if (path === '/api/v1/services') {
     const [list, probes, usage, expiry, changes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
-      getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry'), transitions(env.STATUS_DB, services(env))]);
+      getKv(env.STATUS_DB, 'usage'), listExpiry(env.STATUS_DB), transitions(env.STATUS_DB, services(env))]);
     return json({
       generated: new Date().toISOString(), services: list, probes, transitions: changes,
       usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
       cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
-      expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
+      expiry: { items: expiry, mail: !!(env.EMAIL && env.ALERT_FROM && (env.ALERT_TO || env.OWNER_EMAIL)) },
     });
   }
   // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
@@ -152,9 +169,15 @@ export default {
             if (c?.budget.over) log('hofstadnet.cost.budget', { 'hofstadnet.cost.projected': c.projected, 'hofstadnet.cost.budget': c.budget.amount }, 'WARN');
           }
         } catch (e) { logError('hofstadnet.usage.fetch', e, { withMessage: true }); }
-        try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { logError('hofstadnet.expiry.fetch', e); }
+        // Lista over det som utløper hentes fra operations bare første gang (src/expiry.js)
+        try { await seedExpiry(env.STATUS_DB); } catch (e) { logError('hofstadnet.expiry.seed', e); }
       }
       if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }
+      // Varsel på e-post om det som snart utløper, kl. 07 UTC
+      if (hour === 7 && minute < 5) {
+        try { const out = await notifyExpiry(env); log('hofstadnet.expiry.notify', { 'hofstadnet.expiry.sent': out.sent ?? 0, 'hofstadnet.expiry.skipped': out.skipped || null }); }
+        catch (e) { logError('hofstadnet.expiry.notify', e); }
+      }
     })());
   },
 };

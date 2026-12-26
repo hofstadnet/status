@@ -674,14 +674,68 @@ function costPanel(c, missing) {
   return w;
 }
 
+// Det som utløper. Lista ligger i databasen til Status (src/expiry.js), og bare eieren ser og endrer den her.
+async function sendJson(url, method, body) {
+  const tp = traceparent();
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json', traceparent: tp }, cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) { const e = new Error(j?.error || `HTTP ${r.status}`); e.status = r.status; if (r.status >= 500) e.code = errorCode(j, tp); throw e; }
+  return j;
+}
+
+function expiryForm(item, done) {
+  const form = el('form', 'filters trace-form expiry-form');
+  const field = (label, name, attrs = {}) => {
+    const l = el('label', null, label); const i = el('input');
+    Object.assign(i, { name, autocomplete: 'off', value: item?.[name] ?? '' }, attrs);
+    l.append(i); form.append(l); return i;
+  };
+  field('Hva', 'name', { required: true, maxLength: 120 });
+  field('Utløper', 'expires', { type: 'date' });
+  field('Varsle dager før', 'notify_days', { type: 'number', min: 1, max: 365, step: 1, value: item?.notify_days ?? 45 });
+  field('Brukes av', 'used_by', { maxLength: 300 });
+  field('Fornyes', 'renew', { maxLength: 300 });
+  field('Merknad', 'note', { maxLength: 300 });
+  const save = el('button', 'btn', 'Lagre'); save.type = 'submit';
+  const cancel = el('button', 'btn', 'Avbryt'); cancel.type = 'button';
+  form.append(save, cancel);
+  if (item) { const del = el('button', 'btn', 'Slett'); del.type = 'button'; form.append(del);
+    del.addEventListener('click', async () => { if (!window.confirm(`Slette «${item.name}» fra lista?`)) return; try { await sendJson(`/api/v1/expiry/${item.id}`, 'DELETE'); done(true); } catch (e) { msg.textContent = `Fikk ikke slettet. ${e.message}${codeText(e)}`; } }); }
+  const msg = el('p', 'quiet');
+  form.append(msg);
+  cancel.addEventListener('click', () => done(false));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    d.notify_days = d.notify_days === '' ? null : Number(d.notify_days);
+    if (item) d.id = item.id;
+    save.disabled = true;
+    try { await sendJson('/api/v1/expiry', 'POST', d); done(true); } catch (e) { msg.textContent = `Fikk ikke lagret. ${e.message}${codeText(e)}`; save.disabled = false; }
+  });
+  return form;
+}
+
 function expiryPanel(x) {
-  if (!x) return el('p', 'quiet', 'Ikke hentet ennå.');
+  const items = x?.items || [];
   const lvl = (i) => (i.days_left == null ? 'unknown' : i.days_left < 0 ? 'down' : i.days_left <= i.notify_days ? 'degraded' : 'up');
   const w = el('div');
-  w.append(table([['Hva'], ['Utløper'], ['Dager igjen', 'num'], ['Tilstand'], ['Fornyes']],
-    x.items.map((i) => [{ text: i.name }, { text: i.expires || '–' }, { text: i.days_left == null ? '–' : nf(0).format(i.days_left), cls: 'num' },
-      { node: badge(lvl(i), true, i.days_left == null ? 'Ukjent' : i.days_left < 0 ? 'Utløpt' : i.days_left <= i.notify_days ? 'Snart' : 'I orden') }, { text: i.renew || '' }])));
-  w.append(el('p', 'quiet', `Fra expiry.json i hofstadnet/operations, som også varsler før noe går ut. Hentet ${when(x.at)}.`));
+  const edit = el('div');
+  const reload = async (changed) => { edit.replaceChildren(); if (changed) { try { const s = await getJson('/api/v1/services'); $('#expiry').replaceChildren(expiryPanel(s.expiry)); } catch { /* vises ved neste oppdatering */ } } };
+  const open = (item) => { edit.replaceChildren(expiryForm(item, reload)); edit.querySelector('input')?.focus(); };
+  if (items.length) {
+    w.append(table([['Hva'], ['Utløper'], ['Dager igjen', 'num'], ['Tilstand'], ['Brukes av'], ['Fornyes'], ['', 'num']],
+      items.map((i) => { const b = el('button', 'btn small', 'Endre'); b.type = 'button'; b.addEventListener('click', () => open(i));
+        return [{ text: i.name }, { text: i.expires || '–' }, { text: i.days_left == null ? '–' : nf(0).format(i.days_left), cls: 'num' },
+          { node: badge(lvl(i), true, i.days_left == null ? 'Ukjent' : i.days_left < 0 ? 'Utløpt' : i.days_left <= i.notify_days ? 'Snart' : 'I orden') },
+          { text: i.used_by || '' }, { text: [i.renew, i.note].filter(Boolean).join(' · ') }, { node: b, cls: 'num' }]; })));
+  } else w.append(el('p', 'quiet', 'Lista er tom ennå. Første gang hentes den fra operations i løpet av en time.'));
+  const add = el('button', 'btn small', 'Legg til'); add.type = 'button'; add.addEventListener('click', () => open(null));
+  const test = el('button', 'btn small', 'Send testvarsel'); test.type = 'button';
+  const out = el('span', 'quiet');
+  test.addEventListener('click', async () => { test.disabled = true; try { const r = await sendJson('/api/v1/expiry/test', 'POST'); out.textContent = r.test ? ' Sendt. Se e-posten.' : ` Ikke sendt: ${r.skipped}.`; } catch (e) { out.textContent = ` Fikk ikke sendt. ${e.message}${codeText(e)}`; } test.disabled = false; });
+  const bar = el('p', 'expiry-bar'); bar.append(add, ' ', test, out);
+  w.append(bar, edit);
+  w.append(el('p', 'quiet', `Lista ligger bare her, bak innloggingen. ${x?.mail ? 'Du får én e-post om dagen når noe er innenfor grensen, og samme punkt høyst én gang i uka til datoen er endret.' : 'E-postvarsel er ikke satt opp i denne publiseringen.'} Når noe er fornyet, setter du ny dato.`));
   return w;
 }
 
