@@ -119,7 +119,7 @@ tallene på nytt.
 - **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
   det var eieren, en bruker eller systemet, aldri hvem. Statussiden lagrer bare siste rapport per tjeneste, så loggen
   lever ikke lenger her enn i tjenesten selv.
-- **Kostnad:** beregnet kostnad hittil i måneden og anslag for hele måneden (`src/cost.js`), per type (Workers kall
+- **Kostnad:** skrevne rader vises også delt i fast drift (medianen siste 14 dager) og engangsjobber. Beregnet kostnad hittil i måneden og anslag for hele måneden (`src/cost.js`), per type (Workers kall
   og CPU-tid, D1 lest, skrevet og lagret, R2, logger) og per tjeneste, med det planen har med trukket fra. Prisene står
   bare i `PRICES` med datoen de ble hentet, og må rettes der når Cloudflare endrer dem. Det er et anslag av
   listeprisene, ikke fakturaen. «Hva om» viser kostnaden med 2, 5 og 10 ganger så mye bruk og hvilke grenser som da
