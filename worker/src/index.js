@@ -7,6 +7,7 @@
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
+import { collect, catalog, series, parseQuery, loadInputs } from './series.js';
 import { log, logError } from './log.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { lookupTrace, validId } from './lookup.js';
@@ -39,7 +40,8 @@ async function openStatus(env) {
 }
 
 async function handleApi(req, env, trace) {
-  const path = new URL(req.url).pathname;
+  const url = new URL(req.url);
+  const path = url.pathname;
   const user = await userFor(req, env);
   // «Logg inn» går hit. Access logger inn, og Workeren sender tilbake til den avanserte delen. Bare faste adresser.
   if (req.method === 'GET' && path === '/api/login') {
@@ -62,6 +64,15 @@ async function handleApi(req, env, trace) {
       usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
       expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
     });
+  }
+  if (path === '/api/v1/metrics' || path === '/api/v1/series') {
+    const now = Date.now();
+    const [list, usage] = await Promise.all([reports(env.STATUS_DB, services(env), now), getKv(env.STATUS_DB, 'usage')]);
+    const all = collect(await loadInputs(env.STATUS_DB, list, usage?.value || null, now));
+    if (path === '/api/v1/metrics') return json({ generated: new Date(now).toISOString(), metrics: catalog(all) });
+    const q = parseQuery(url.searchParams, now);
+    if (q.error) return json({ error: q.error }, 400);
+    return json(series(all, q));
   }
   return json({ error: 'Ikke funnet' }, 404);
 }

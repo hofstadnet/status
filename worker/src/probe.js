@@ -167,7 +167,7 @@ export async function runProbes(db, { fetcher = fetch, now = Date.now, getKv, pu
 export async function probeSeries(db, now = Date.now()) {
   const { results } = await db.prepare('SELECT slug, t, n, ok, ms_sum, ms_n FROM probe_hour WHERE t >= ?1 ORDER BY t').bind(now - 7 * DAY).all();
   const out = {};
-  for (const t of TARGETS) out[t.slug] = { name: t.name, url: t.url, hours: [] };
+  for (const t of TARGETS) out[t.slug] = { slug: t.slug, name: t.name, url: t.url, hours: [] };
   for (const r of results) {
     if (!out[r.slug]) continue;
     out[r.slug].hours.push({ t: new Date(r.t).toISOString(), uptime: share(r.n, r.ok), ms: avg(r.ms_n, r.ms_sum) });

@@ -254,6 +254,179 @@ function probeCharts(probes) {
   return wrap;
 }
 
+// ---- Dashbordet (fanen Målinger) ----
+// Bygd av katalogen fra /api/v1/metrics: nye måletall og tjenester dukker opp av seg selv, uten kode per graf. Valget
+// står i adressen (#/avansert/malinger?m=…&e=…&r=7d), så en graf kan lenkes til.
+
+const METRIC_LABEL = {
+  'http.server.request.count': 'Kall til API-et', 'http.server.request.errors': 'Feil (5xx) i API-et', 'http.server.request.slow': 'Trege kall',
+  'http.server.request.duration': 'Snittid i API-et', 'db.client.size': 'Databasens størrelse', 'db.client.rows': 'Rader i databasen',
+  'hofstadnet.probe.uptime': 'Oppe (egen sjekk)', 'hofstadnet.probe.duration': 'Svartid (egen sjekk)',
+  'hofstadnet.d1.rows_written': 'Skrevne rader i D1', 'hofstadnet.d1.rows_read': 'Leste rader i D1',
+  'hofstadnet.worker.requests': 'Kall til Workers', 'hofstadnet.worker.errors': 'Feil i Workers', 'hofstadnet.r2.bytes': 'Lagret i R2',
+  'hofstadnet.harvest.runs': 'Hentinger', 'hofstadnet.harvest.new': 'Nye målinger', 'hofstadnet.harvest.errors': 'Feil ved henting',
+};
+// Ukjente navn vises som de er, uten hofstadnet. foran, så et nytt måletall får et lesbart navn uten ny kode
+const metricLabel = (m) => METRIC_LABEL[m] || m.replace(/^hofstadnet\./, '').replace(/[._]/g, ' ');
+const KIND_LABEL = { service: 'Tjenestene', site: 'Adressene', db: 'Databasene', worker: 'Workers', bucket: 'Lagringen' };
+const RANGES = [['24t', 'Døgn', 1], ['7d', 'Uke', 7], ['30d', 'Måned', 30], ['90d', '90 dager', 90]];
+const unitFmt = (u) => ({ ms: msText, bytes: bytesText, percent: (v) => pct(v, 2), count: countText })[u] || countText;
+const SLOTS = 8;
+
+function dashState() {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  return { m: q.get('m') || '', e: q.get('e') || '', r: RANGES.some((x) => x[0] === q.get('r')) ? q.get('r') : '7d' };
+}
+function setDashState(st) {
+  const q = new URLSearchParams();
+  if (st.m) q.set('m', st.m);
+  if (st.e) q.set('e', st.e);
+  q.set('r', st.r);
+  // replaceState gir ikke hashchange, så fanen hentes ikke på nytt
+  history.replaceState(null, '', `#/avansert/malinger?${q}`);
+}
+
+let dashNames = (x) => x;
+async function dashboard(nameOf) {
+  dashNames = nameOf;
+  const box = $('#dash');
+  let cat;
+  try { cat = await getJson('/api/v1/metrics'); } catch (e) { box.replaceChildren(el('p', 'quiet', `Fikk ikke hentet måletallene.${codeText(e)}`)); return; }
+  const metrics = cat.metrics;
+  if (!metrics.length) { box.replaceChildren(el('p', 'quiet', 'Ingen måletall ennå.')); return; }
+  const st = dashState();
+  if (!metrics.some((x) => x.metric === st.m)) st.m = (metrics.find((x) => x.metric === 'http.server.request.count') || metrics[0]).metric;
+
+  const form = el('div', 'dash-controls');
+  const mSel = el('select'); mSel.id = 'dash-metric';
+  for (const kind of Object.keys(KIND_LABEL)) {
+    const list = metrics.filter((x) => x.kind === kind);
+    if (!list.length) continue;
+    const g = el('optgroup'); g.label = KIND_LABEL[kind];
+    for (const x of list) { const o = el('option', null, metricLabel(x.metric)); o.value = x.metric; g.append(o); }
+    mSel.append(g);
+  }
+  mSel.value = st.m;
+  const eSel = el('select'); eSel.id = 'dash-entity';
+  const fillEntities = () => {
+    const c = metrics.find((x) => x.metric === mSel.value);
+    const all = el('option', null, 'Alle'); all.value = '';
+    eSel.replaceChildren(all, ...c.entities.map((x) => { const o = el('option', null, dashNames(x)); o.value = x; return o; }));
+    eSel.value = c.entities.includes(st.e) ? st.e : '';
+  };
+  fillEntities();
+  const seg = el('div', 'seg dash-range');
+  seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Tidsrom');
+  for (const [id, text] of RANGES) {
+    const b = el('button', null, text); b.type = 'button'; b.dataset.range = id;
+    b.setAttribute('aria-pressed', String(id === st.r));
+    seg.append(b);
+  }
+  const lab = (text, ctl) => { const l = el('label', 'dash-field'); l.append(el('span', null, text), ctl); return l; };
+  form.append(lab('Måletall', mSel), lab('Serie', eSel), seg);
+  const out = el('div', 'dash-out');
+  box.replaceChildren(form, out);
+
+  const load = async () => {
+    st.m = mSel.value; st.e = eSel.value;
+    setDashState(st);
+    const days = RANGES.find((x) => x[0] === st.r)[2];
+    const to = Date.now(), from = to - days * 86400 * 1000;
+    const q = new URLSearchParams({ metric: st.m, from: String(from), to: String(to) });
+    if (st.e) q.set('entity', st.e);
+    out.replaceChildren(el('p', 'quiet', 'Henter …'));
+    try { out.replaceChildren(multiChart(await getJson(`/api/v1/series?${q}`), days)); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet serien.${codeText(e)}`)); }
+  };
+  mSel.addEventListener('change', () => { st.e = ''; fillEntities(); load(); });
+  eSel.addEventListener('change', load);
+  seg.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-range]'); if (!b) return;
+    st.r = b.dataset.range;
+    seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    load();
+  });
+  await load();
+}
+
+/** Linjediagram med én linje per serie, felles tidsakse, forklaring, lesing ved peker og tabell. */
+function multiChart(res, days) {
+  const fmt = unitFmt(res.unit);
+  const fig = el('figure', 'chart dash-chart');
+  const title = metricLabel(res.metric);
+  fig.append(el('figcaption', null, `${title} · per ${res.step === 'hour' ? 'time' : 'døgn'}`));
+  // Flere enn åtte serier kan ikke skilles på farge: de øverste åtte etter siste verdi vises, resten står i tabellen
+  const sorted = [...res.series].sort((a, b) => (b.points.at(-1)?.[1] ?? 0) - (a.points.at(-1)?.[1] ?? 0));
+  const shown = sorted.slice(0, SLOTS);
+  if (!shown.length) { fig.append(el('p', 'quiet', 'Ingen målinger i tidsrommet.')); return fig; }
+  const from = Date.parse(res.from), to = Date.parse(res.to);
+  const vals = shown.flatMap((s) => s.points.map((p) => p[1]));
+  const lo = res.unit === 'percent' ? Math.min(...vals, 100) : 0;
+  const hi = res.unit === 'percent' ? 100 : Math.max(...vals) || 1;
+  // Bredden følger plassen, så teksten i grafen har samme størrelse på mobil og PC
+  const W = Math.round(Math.max(300, Math.min(1100, $('#dash')?.clientWidth || 640))), H = Math.round(Math.min(260, Math.max(180, W * 0.4))), L = 6, R = 6, T = 16, B = 20;
+  const x = (t) => L + (W - L - R) * Math.min(1, Math.max(0, (t - from) / (to - from)));
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / ((hi - lo) || 1));
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title}. ${shown.map((s) => `${dashNames(s.entity)}: siste ${fmt(s.points.at(-1)[1])}`).join('. ')}.` });
+  for (const f of [0, 0.5, 1]) g.append(svg('line', { x1: L, x2: W - R, y1: y(lo + (hi - lo) * f), y2: y(lo + (hi - lo) * f), class: f ? 'grid' : 'axis' }));
+  shown.forEach((s, i) => {
+    let d = '';
+    let prev = null;
+    const gap = (res.step === 'hour' ? 3600 : 86400) * 1000 * 1.5;
+    for (const [t0, v] of s.points) {
+      const t = Date.parse(t0);
+      d += `${prev != null && t - prev <= gap ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)}`;
+      prev = t;
+    }
+    g.append(svg('path', { d, class: `mline c${i + 1}` }));
+    if (s.points.length === 1) { const [t0, v] = s.points[0]; g.append(svg('circle', { cx: x(Date.parse(t0)), cy: y(v), r: 4, class: `mdot c${i + 1}` })); }
+  });
+  g.append(svg('text', { x: L, y: 11, class: 'tick' }, `${fmt(lo)} – ${fmt(hi)}`));
+  const dfmt = (t) => (days <= 1 ? shortHour(new Date(t).toISOString()) : shortDay(new Date(t).toISOString().slice(0, 10)));
+  g.append(svg('text', { x: L, y: H - 5, class: 'tick' }, dfmt(from)));
+  g.append(svg('text', { x: W - R, y: H - 5, class: 'tick end' }, dfmt(to)));
+  const cross = svg('line', { x1: -10, x2: -10, y1: T, y2: H - B, class: 'cross' });
+  g.append(cross);
+  const hit = svg('rect', { x: L, y: T, width: W - L - R, height: H - T - B, class: 'hitarea' });
+  g.append(hit);
+  fig.append(g);
+
+  // Forklaringen: navn, farge og siste verdi, så fargen aldri er eneste kjennetegn
+  const legend = el('ul', 'legend');
+  shown.forEach((s, i) => {
+    const li = el('li');
+    const sw = el('span', `sw c${i + 1}`); sw.setAttribute('aria-hidden', 'true');
+    li.append(sw, el('span', null, dashNames(s.entity)), el('span', 'num', fmt(s.points.at(-1)[1])));
+    legend.append(li);
+  });
+  const read = el('p', 'readout quiet', shown.length > 1 ? 'Pek på grafen for å lese av verdiene.' : '');
+  read.setAttribute('aria-live', 'polite');
+  fig.append(legend, read);
+  if (sorted.length > SLOTS) fig.append(el('p', 'quiet', `${sorted.length - SLOTS} serier til står bare i tabellen.`));
+
+  // Lesing ved peker: nærmeste tidspunkt med en verdi, og verdien for hver serie der
+  const times = [...new Set(shown.flatMap((s) => s.points.map((p) => Date.parse(p[0]))))].sort((a, b) => a - b);
+  const at = (s, t) => s.points.find((p) => Date.parse(p[0]) === t)?.[1];
+  const onMove = (ev) => {
+    const box = g.getBoundingClientRect();
+    const t = from + ((ev.clientX - box.left) / box.width * W - L) / (W - L - R) * (to - from);
+    const near = times.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), times[0]);
+    cross.setAttribute('x1', x(near)); cross.setAttribute('x2', x(near));
+    read.textContent = `${res.step === 'hour' ? shortHour(new Date(near).toISOString()) : shortDay(new Date(near).toISOString().slice(0, 10))}: ` +
+      shown.map((s) => `${dashNames(s.entity)} ${at(s, near) == null ? '–' : fmt(at(s, near))}`).join(', ');
+  };
+  hit.addEventListener('pointermove', onMove);
+  hit.addEventListener('pointerdown', onMove);
+  hit.addEventListener('pointerleave', () => { cross.setAttribute('x1', -10); cross.setAttribute('x2', -10); });
+
+  const det = el('details', 'areas');
+  det.append(el('summary', null, 'Vis som tabell'));
+  det.append(table([['Tid'], ...sorted.map((s) => [dashNames(s.entity), 'num'])],
+    [...times].reverse().map((t) => [{ text: res.step === 'hour' ? shortHour(new Date(t).toISOString()) : shortDay(new Date(t).toISOString().slice(0, 10)) },
+      ...sorted.map((s) => { const v = at(s, t); return { text: v == null ? '–' : fmt(v), cls: 'num' }; })])));
+  fig.append(det);
+  return fig;
+}
+
 // ---- Jobbene i alle tjenestene ----
 
 const JOB_ORDER = { failed: 0, late: 1, never: 2, ok: 3 };
@@ -507,6 +680,8 @@ async function showAdvanced() {
     $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
     $('#jobs').replaceChildren(jobsTable(live));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
+    const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));
+    dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);
     $('#events').replaceChildren(eventLog(live));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
     $('#expiry').replaceChildren(expiryPanel(s.expiry));
@@ -537,7 +712,7 @@ function view() { return location.hash.startsWith('#/avansert') ? 'advanced' : '
 
 // Underfanene i Avansert har egne adresser (#/avansert/jobber og så videre), så de kan lenkes til og bokmerkes
 const TABS = ['oversikt', 'jobber', 'malinger', 'metning', 'avhengigheter', 'logg'];
-function tab() { const t = location.hash.split('/')[2] || 'oversikt'; return TABS.includes(t) ? t : 'oversikt'; }
+function tab() { const t = (location.hash.split('?')[0].split('/')[2]) || 'oversikt'; return TABS.includes(t) ? t : 'oversikt'; }
 function showTab() {
   const t = tab();
   document.querySelectorAll('#advanced .tab').forEach((s) => { s.hidden = s.dataset.tab !== t; });
