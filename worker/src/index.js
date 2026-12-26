@@ -19,6 +19,7 @@ import { openSummary } from './open.js';
 import { runProbes, trimProbes, probeSeries } from './probe.js';
 import { fetchUsage, saturation } from './usage.js';
 import { costs } from './cost.js';
+import { forecast, appendHist } from './forecast.js';
 import { fetchExpiry } from './expiry.js';
 import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
@@ -66,6 +67,13 @@ async function handleApi(req, env, trace) {
       cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
       expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
     });
+  }
+  // Vekstprognosen for kostnaden. extra: egen vekst i prosent per år (for eksempel flere stasjoner eller brukere).
+  if (path === '/api/v1/forecast') {
+    const extra = Number(url.searchParams.get('extra') || 0);
+    if (!Number.isFinite(extra) || extra < -90 || extra > 1000) return json({ error: 'extra er prosent per år, fra -90 til 1000' }, 400);
+    const [list, usage, hist] = await Promise.all([reports(env.STATUS_DB, services(env)), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'd1_hist')]);
+    return json(forecast(usage?.value, { reports: list, hist: hist?.value || {}, extra: extra / 100 }) || { error: 'Mangler tall for bruken' }, usage?.value ? 200 : 503);
   }
   if (path === '/api/v1/metrics' || path === '/api/v1/series') {
     const now = Date.now();
@@ -128,6 +136,9 @@ export default {
           const u = await fetchUsage(env);
           if (u) {
             await putKv(env.STATUS_DB, 'usage', u);
+            // Størrelsen på hver database, én gang i døgnet, til vekstprognosen (src/forecast.js)
+            const hist = await getKv(env.STATUS_DB, 'd1_hist');
+            if (!hist?.value?.[new Date().toISOString().slice(0, 10)]) await putKv(env.STATUS_DB, 'd1_hist', appendHist(hist?.value, u));
             // Varsel i loggen når anslaget for måneden passerer budsjettet (BUDGET_USD). Avansert viser det også.
             const c = costs(u, { budget: Number(env.BUDGET_USD) });
             if (c?.budget.over) log('hofstadnet.cost.budget', { 'hofstadnet.cost.projected': c.projected, 'hofstadnet.cost.budget': c.budget.amount }, 'WARN');

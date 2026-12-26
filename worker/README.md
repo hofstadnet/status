@@ -119,6 +119,7 @@ tallene på nytt.
 - **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
   det var eieren, en bruker eller systemet, aldri hvem. Statussiden lagrer bare siste rapport per tjeneste, så loggen
   lever ikke lenger her enn i tjenesten selv.
+- **Prognose (under Kostnad):** kostnaden per måned de neste tre årene ut fra målt vekst, med lav og høy, kostnaden om 3, 6, 12 og 36 måneder per tjeneste, og når hver grense i planen og 10 GB per D1-database nås (`src/forecast.js`, `/api/v1/forecast?extra=`). Engangsjobber teller ikke som vekst. Egen vekst i prosent per år kan legges oppå. Størrelsen på hver database lagres én gang i døgnet (`app_kv` `d1_hist`, 400 dager).
 - **Kostnad:** skrevne rader vises også delt i fast drift (medianen siste 14 dager) og engangsjobber. Beregnet kostnad hittil i måneden og anslag for hele måneden (`src/cost.js`), per type (Workers kall
   og CPU-tid, D1 lest, skrevet og lagret, R2, logger) og per tjeneste, med det planen har med trukket fra. Prisene står
   bare i `PRICES` med datoen de ble hentet, og må rettes der når Cloudflare endrer dem. Det er et anslag av
