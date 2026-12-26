@@ -13,6 +13,7 @@ import { log, logError } from './log.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor } from './access.js';
+import { isKontoPath, konto } from './konto.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
@@ -112,6 +113,8 @@ export default {
       if (isTokenPath(url.pathname)) return await tokenRoutes(req, env, trace);
       // Rapportene fra fornyeren av tokenene, signert med HMAC (src/rotation.js). Utenfor /api/, så Access ikke står foran.
       if (url.pathname === ROTATION_PATH) return await handleRotation(req, env, { log });
+      // Den felles kontoen (src/konto.js), før resten av API-et
+      if (isKontoPath(url.pathname)) return await konto(req, env);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, trace);
       if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
         return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
