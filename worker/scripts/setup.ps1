@@ -288,6 +288,7 @@ $passphrase = $null
 # 5. De andre hemmelighetene
 $secrets = @(
   @{ name = 'OWNER_EMAIL'; envs = @('production'); help = 'E-postadressen din, samme som i flights og wx'; required = $true }
+  @{ name = 'ROTATION_REPORT_KEY'; envs = @('production'); help = 'Nøkkelen fornyeren av tokenene signerer rapportene med (samme som REPORT_KEY i token-rotator). Tom: hopp over'; required = $false }
 )
 $existing['production'] = Get-SecretNames 'production'
 Write-Host ''

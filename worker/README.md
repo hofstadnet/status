@@ -155,6 +155,20 @@ tallene på nytt.
     R2 ennå, fordi det krever nye rettigheter på tokenene til status. Det legges inn ved neste fornyelse av dem.
   - Endringer tas bare imot fra siden selv (`Origin` må være statussiden), så en annen side ikke kan sende skjemaet
     med innloggingen til eieren.
+- **Fornyeren av tokenene** (under Avhengigheter, `src/rotation.js`): fornyeren
+  ([hofstadnet/token-rotator](https://github.com/hofstadnet/token-rotator)) fornyer Cloudflare-tokenene hver natt fra
+  en egen Cloudflare-konto og sender en rapport til `POST /ingest/rotation`. Service binding går ikke på tvers av
+  kontoer, så rapporten er signert med HMAC-SHA256 over `tidspunkt.innhold` med hemmeligheten `ROTATION_REPORT_KEY`
+  (miljøet `production`, valgfri: uten den svarer stien 404 og panelet sier at fornyeren ikke er satt opp). Tidspunktet
+  må være innenfor 10 minutter og nyere enn forrige rapport. Stien står utenfor `/api/`, så Access ikke står foran.
+  - Rapporten (`hofstadnet-rotation/1`) har bare tokennavn, repo, utløpsdato, dager igjen og resultat, og problemer
+    som korte tekster renset for adresser og id-er. Aldri verdier eller id-er.
+  - Når fornyeren er på (`mode` `on`), legges datoene i lista over det som utløper (id `rot-<navn>`, varsel 21 dager
+    før), så Avhengigheter alltid viser de nye. Planen (`plan`) flytter ingen datoer.
+  - Panelet viser siste kjøring per token og loggen over de siste 60 kjøringene (`app_kv` `rotation_log`).
+  - E-post: med en gang når en kjøring feiler (høyst én om dagen), og kl. 07 UTC hvis det ikke har kommet noen rapport
+    på 48 timer, eller siste kjøring feilet. Uten rapport noen gang regnes de 48 timene fra første sjekk etter at
+    nøkkelen er satt.
 
 ### API og MCP med token
 

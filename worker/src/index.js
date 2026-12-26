@@ -22,6 +22,7 @@ import { costs } from './cost.js';
 import { appendHist } from './forecast.js';
 import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
+import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
 
 const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' },
@@ -91,6 +92,7 @@ async function handleApi(req, env, trace) {
   // Slå opp en feilkode fra en av sidene i loggene til alle tjenestene
   const m = /^\/api\/v1\/trace\/([0-9a-f]{8,32})$/.exec(path);
   if (m) return answer(() => traceData(env, m[1]), trace, 'hofstadnet.trace.lookup');
+  if (path === '/api/v1/rotation') return json(await rotationData(env.STATUS_DB));
   if (path === '/api/v1/services') return answer(() => servicesData(env), trace, 'hofstadnet.services.read');
   // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
   if (path === '/api/v1/errors') return answer(() => errorsData(env, url.searchParams), trace, 'hofstadnet.errors.lookup');
@@ -107,6 +109,8 @@ export default {
     try {
       // API-et og MCP med token står utenfor /api/, så Access ikke står foran dem (src/tokenapi.js)
       if (isTokenPath(url.pathname)) return await tokenRoutes(req, env, trace);
+      // Rapportene fra fornyeren av tokenene, signert med HMAC (src/rotation.js). Utenfor /api/, så Access ikke står foran.
+      if (url.pathname === ROTATION_PATH) return await handleRotation(req, env, { log });
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, trace);
       if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
         return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
@@ -170,6 +174,9 @@ export default {
       if (hour === 7 && minute < 5) {
         try { const out = await notifyExpiry(env); log('hofstadnet.expiry.notify', { 'hofstadnet.expiry.sent': out.sent ?? 0, 'hofstadnet.expiry.skipped': out.skipped || null }); }
         catch (e) { logError('hofstadnet.expiry.notify', e); }
+        // Fornyeren av tokenene: varsel hvis den har vært stille i to døgn, eller siste kjøring feilet
+        try { const out = await checkRotation(env); log('hofstadnet.rotation.check', { 'hofstadnet.rotation.sent': out.sent ?? 0, 'hofstadnet.rotation.skipped': out.skipped || null }); }
+        catch (e) { logError('hofstadnet.rotation.check', e); }
       }
     })());
   },

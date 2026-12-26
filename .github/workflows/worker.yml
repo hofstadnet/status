@@ -180,9 +180,11 @@ jobs:
           STATUS_HOSTNAME: ${{ vars.STATUS_HOSTNAME }}
           # Lesetoken for bruken av kontoen (Metning i Avansert). Mangler det, publiseres siden uten, og panelet sier fra.
           CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+          # Delt med fornyeren av tokenene (hofstadnet/token-rotator), som signerer rapportene sine med den. Valgfri.
+          ROTATION_REPORT_KEY: ${{ secrets.ROTATION_REPORT_KEY }}
         run: |
           set -o pipefail
-          node -e 'const e=process.env, s={ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL}; if (e.STATUS_HOSTNAME) Object.assign(s,{STATUS_HOSTNAME:e.STATUS_HOSTNAME,ALERT_FROM:"varsel@"+e.STATUS_HOSTNAME.split(".").slice(1).join(".")}); if (e.CF_ANALYTICS_TOKEN) Object.assign(s,{CF_ANALYTICS_TOKEN:e.CF_ANALYTICS_TOKEN,CF_ACCOUNT_ID:e.CLOUDFLARE_ACCOUNT_ID}); process.stdout.write(JSON.stringify(s))' \
+          node -e 'const e=process.env, s={ACCESS_TEAM_DOMAIN:e.ACCESS_TEAM_DOMAIN,ACCESS_AUD:e.ACCESS_AUD,OWNER_EMAIL:e.OWNER_EMAIL}; if (e.STATUS_HOSTNAME) Object.assign(s,{STATUS_HOSTNAME:e.STATUS_HOSTNAME,ALERT_FROM:"varsel@"+e.STATUS_HOSTNAME.split(".").slice(1).join(".")}); if (e.CF_ANALYTICS_TOKEN) Object.assign(s,{CF_ANALYTICS_TOKEN:e.CF_ANALYTICS_TOKEN,CF_ACCOUNT_ID:e.CLOUDFLARE_ACCOUNT_ID}); if (e.ROTATION_REPORT_KEY) s.ROTATION_REPORT_KEY=e.ROTATION_REPORT_KEY; process.stdout.write(JSON.stringify(s))' \
             | npx wrangler deploy worker-bundle/index.js --no-bundle --secrets-file /dev/stdin | tee deploy.txt
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.txt | head -n1 || true)
           echo "dev_url=$url" >> "$GITHUB_OUTPUT"
