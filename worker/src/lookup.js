@@ -1,0 +1,38 @@
+// «Slå opp feilkode» i Avansert: søker i Workers Logs for alle tjenestene etter trace_id (hele eller de 8 første
+// tegnene), de siste 7 dagene. Svaret har bare faste felt: tid, tjeneste, hendelse, alvorsgrad, feiltype og rute.
+// Krever lesetokenet CF_ANALYTICS_TOKEN med «Observability Read».
+
+const API = 'https://api.cloudflare.com/client/v4';
+const ID = /^[0-9a-f]{8,32}$/;
+const KEEP = ['event.name', 'severity_text', 'service.name', 'error.type', 'http.route', 'http.response.status_code', 'hofstadnet.job.id'];
+const text = (v) => (typeof v === 'string' ? v.slice(0, 120) : typeof v === 'number' ? v : null);
+
+export const validId = (id) => typeof id === 'string' && ID.test(id);
+
+export function pickEvent(e) {
+  const s = e?.source && typeof e.source === 'object' ? e.source : {};
+  const out = { at: null, script: text(e?.$workers?.scriptName) ?? text(e?.$metadata?.service), trace_id: text(s.trace_id) };
+  const ns = Number(e?.$metadata?.timestampNs);
+  if (Number.isFinite(ns)) out.at = new Date(Math.floor(ns / 1e6)).toISOString();
+  for (const k of KEEP) if (s[k] != null) out[k] = text(s[k]);
+  if (!out['severity_text'] && e?.$metadata?.level) out.severity_text = text(String(e.$metadata.level).toUpperCase());
+  return out;
+}
+
+export async function lookupTrace(env, id, { now = Date.now(), fetcher = fetch } = {}) {
+  if (!validId(id)) return { error: 'Ugyldig feilkode' };
+  if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) return { error: 'Lesetokenet mangler' };
+  const r = await fetcher(`${API}/accounts/${env.CF_ACCOUNT_ID}/workers/observability/telemetry/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      queryId: 'trace-lookup', view: 'events', limit: 50, timeframe: { from: now - 7 * 864e5, to: now },
+      parameters: { filters: [{ key: 'trace_id', operation: id.length === 32 ? 'eq' : 'starts_with', type: 'string', value: id }] },
+    }),
+  });
+  if (r.status === 401 || r.status === 403) return { error: 'Lesetokenet har ikke tilgang til loggene (Observability Read)' };
+  if (!r.ok) throw new Error(`telemetry ${r.status}`);
+  const j = await r.json();
+  const events = (j?.result?.events?.events || []).map(pickEvent).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return { id, events };
+}

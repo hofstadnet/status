@@ -244,3 +244,8 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .usage h3 { font: 700 16px/1.2 var(--display); color: var(--ink); margin: 18px 4px 8px; }
 #usage td:last-child { white-space: normal; min-width: 16ch; }
 #usage td.num, #expiry td.num { white-space: nowrap; }
+
+/* Slå opp feilkode */
+.trace-form input { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: 14px var(--mono); width: 22ch; }
+.trace-form .btn { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 14px; font: inherit; font-weight: 600; cursor: pointer; align-self: flex-end; }
+.trace-form .btn:hover { border-color: var(--link); }

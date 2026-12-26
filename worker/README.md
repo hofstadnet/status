@@ -81,6 +81,14 @@ kobles slik til navnene i OpenTelemetry (hofstadnet/guidelines, `observability.m
 Loggene fra Workeren har feltene `event.name`, `severity_text`, `service.name` og `error.type` (`src/log.js`).
 Sporing er av, fordi Cloudflare tar med IP, nettleserinfo og hele adressen i sporene.
 
+**Sporings-ID og feilkode.** Nettleseren lager en ny W3C `traceparent` for hvert kall til API-et (`public/trace.js`, som
+de andre sidene kan bruke). Workeren tar `trace_id` og `span_id` med i loggene for kallet (`src/trace.js`) og svarer med
+`code` (de 8 første tegnene) ved feil, som siden viser som «Feilkode». ID-en er tilfeldig per kall, lagres ikke i
+nettleseren og kobles aldri til bruker, IP eller nettleserinfo. **Slå opp feilkode** i Avansert søker i Workers Logs for
+alle tjenestene de siste 7 dagene (`src/lookup.js`, `/api/v1/trace/{id}`) og viser bare tid, tjeneste, hendelse,
+alvorsgrad, feiltype, rute og status. Det krever at `CF_ANALYTICS_TOKEN` har «Observability Read» (tokenet
+`status-analytics`).
+
 `service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx, flights og
 airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
 (wrangler.jsonc), gi den en binding `STATUS` til `hofstadnet-status` med entrypoint `StatusIngest`, og send

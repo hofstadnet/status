@@ -1,3 +1,4 @@
+import { traceparent, errorCode } from './trace.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -47,12 +48,19 @@ function fig(label, value) {
 }
 
 async function getJson(url, opts = {}) {
-  const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', ...opts });
+  // Hvert kall til API-et får en ny sporings-ID, så en feil kan slås opp i loggene (trace.js)
+  const tp = url.startsWith('/api/') ? traceparent() : null;
+  const r = await fetch(url, { headers: { Accept: 'application/json', ...(tp ? { traceparent: tp } : {}) }, cache: 'no-store', ...opts });
   // Med redirect: 'manual' blir omdirigeringen fra Access (ikke innlogget) status 0
   if (r.type === 'opaqueredirect') { const e = new Error('Ikke innlogget'); e.status = 0; throw e; }
-  if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+  if (!r.ok) {
+    const e = new Error(`HTTP ${r.status}`); e.status = r.status;
+    if (r.status >= 500) e.code = errorCode(await r.json().catch(() => null), tp);
+    throw e;
+  }
   return r.json();
 }
+const codeText = (e) => (e?.code ? ` Feilkode: ${e.code}.` : '');
 
 // ---- Oversikten ----
 
@@ -343,6 +351,36 @@ function expiryPanel(x) {
   return w;
 }
 
+// ---- Slå opp en feilkode fra en av sidene ----
+
+function tracePanel() {
+  const form = el('form', 'filters trace-form');
+  const label = el('label', null, 'Feilkode');
+  const input = el('input');
+  Object.assign(input, { name: 'code', autocomplete: 'off', spellcheck: false, required: true, pattern: '[0-9a-fA-F]{8,32}', placeholder: 'f.eks. 3fa9c1d2', inputMode: 'text' });
+  label.append(input);
+  const btn = el('button', 'btn', 'Slå opp'); btn.type = 'submit';
+  form.append(label, btn);
+  const out = el('div', 'trace-out');
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const id = input.value.trim().toLowerCase();
+    if (!/^[0-9a-f]{8,32}$/.test(id)) { out.replaceChildren(el('p', 'quiet', 'Feilkoden er 8 til 32 tegn med 0–9 og a–f.')); return; }
+    out.replaceChildren(el('p', 'quiet', 'Søker …'));
+    try {
+      const r = await getJson(`/api/v1/trace/${id}`);
+      if (r.error) { out.replaceChildren(el('p', 'quiet', r.error)); return; }
+      if (!r.events.length) { out.replaceChildren(el('p', 'quiet', 'Fant ingenting de siste 7 dagene. Koden kan være eldre, eller fra et kall som ikke ble logget.')); return; }
+      out.replaceChildren(table([['Tid'], ['Tjeneste'], ['Hendelse'], ['Alvor'], ['Feiltype'], ['Del'], ['Status', 'num']],
+        r.events.map((x) => [{ text: x.at ? when(x.at) : '–' }, { text: x['service.name'] || x.script || '–' }, { text: x['event.name'] || '–' },
+          { text: x.severity_text || '–' }, { text: x['error.type'] || '' }, { text: x['http.route'] || '' }, { text: x['http.response.status_code'] ?? '', cls: 'num' }])));
+    } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke søkt i loggene.${codeText(e)}`)); }
+  });
+  const w = el('div'); w.append(form, out);
+  w.append(el('p', 'quiet', 'Sidene viser en feilkode når et kall feiler. Søket går i loggene til alle tjenestene de siste 7 dagene og viser bare tid, tjeneste, hendelse og feiltype.'));
+  return w;
+}
+
 // ---- Samlet logg: revisjon og feil fra alle tjenestene ----
 
 const EVENT_TEXT = {
@@ -462,6 +500,7 @@ async function showAdvanced() {
     $('#events').replaceChildren(eventLog(live));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
     $('#expiry').replaceChildren(expiryPanel(s.expiry));
+    if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     $('#adv-parts').hidden = false;
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {
@@ -475,7 +514,7 @@ async function showAdvanced() {
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
     $('#login-denied').hidden = !new URLSearchParams(location.search).has('ingen-tilgang');
-    if (e.status && e.status !== 403 && e.status !== 401) $('#adv-updated').textContent = 'Fikk ikke hentet rapportene. Prøv igjen om litt.';
+    if (e.status && e.status !== 403 && e.status !== 401) $('#adv-updated').textContent = `Fikk ikke hentet rapportene. Prøv igjen om litt.${codeText(e)}`;
   }
 }
 
