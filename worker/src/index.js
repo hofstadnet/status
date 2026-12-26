@@ -7,24 +7,21 @@
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
-import { collect, catalog, series, parseQuery, loadInputs } from './series.js';
+import { servicesData, errorsData, traceData, forecastData, metricsData, services } from './read.js';
+import { tokenAdmin, tokenRoutes, isTokenPath, cleanTokens } from './tokenapi.js';
 import { log, logError } from './log.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
-import { lookupTrace, validId } from './lookup.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor } from './access.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
-import { runProbes, trimProbes, probeSeries } from './probe.js';
-import { fetchUsage, saturation } from './usage.js';
+import { runProbes, trimProbes } from './probe.js';
+import { fetchUsage } from './usage.js';
 import { costs } from './cost.js';
-import { forecast, appendHist } from './forecast.js';
+import { appendHist } from './forecast.js';
 import { fetchExpiry } from './expiry.js';
-import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema, transitions } from './store.js';
-import { parseErrorQuery, errorDetail } from './errors.js';
-
-const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
+import { saveReport, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
 const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' },
@@ -42,6 +39,14 @@ async function openStatus(env) {
   return body;
 }
 
+// Svar fra src/read.js, med feilkode når loggsøket feiler
+async function answer(fn, trace, event) {
+  try { const r = await fn(); return json(r.body, r.status); } catch (e) {
+    logError(event, e, traceFields(trace));
+    return json({ error: 'Fikk ikke søkt i loggene', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 502);
+  }
+}
+
 async function handleApi(req, env, trace) {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -52,46 +57,19 @@ async function handleApi(req, env, trace) {
   }
   // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
+  // Tokenene til API-et og MCP (src/tokenapi.js): eieren lager, ser og trekker tilbake
+  if (path === '/api/v1/tokens' || path.startsWith('/api/v1/tokens/')) return tokenAdmin(req, env, user, path);
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
   // Slå opp en feilkode fra en av sidene i loggene til alle tjenestene
   const m = /^\/api\/v1\/trace\/([0-9a-f]{8,32})$/.exec(path);
-  if (m && validId(m[1])) {
-    try { return json(await lookupTrace(env, m[1])); } catch (e) { logError('hofstadnet.trace.lookup', e, traceFields(trace)); return json({ error: 'Fikk ikke søkt i loggene', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 502); }
-  }
-  if (path === '/api/v1/services') {
-    const [list, probes, usage, expiry, changes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
-      getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry'), transitions(env.STATUS_DB, services(env))]);
-    return json({
-      generated: new Date().toISOString(), services: list, probes, transitions: changes,
-      usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
-      cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
-      expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
-    });
-  }
+  if (m) return answer(() => traceData(env, m[1]), trace, 'hofstadnet.trace.lookup');
+  if (path === '/api/v1/services') return answer(() => servicesData(env), trace, 'hofstadnet.services.read');
   // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
-  if (path === '/api/v1/errors') {
-    const q = parseErrorQuery(url.searchParams);
-    if (q.error || !services(env).includes(q.service)) return json({ error: q.error || 'Ukjent tjeneste' }, 400);
-    const [list] = await Promise.all([reports(env.STATUS_DB, [q.service])]);
-    try { return json(await errorDetail(env, q, list[0]?.report)); } catch (e) { logError('hofstadnet.errors.lookup', e, traceFields(trace)); return json({ error: 'Fikk ikke søkt i loggene', code: shortId(trace.trace_id) }, 502); }
-  }
+  if (path === '/api/v1/errors') return answer(() => errorsData(env, url.searchParams), trace, 'hofstadnet.errors.lookup');
   // Vekstprognosen for kostnaden. extra: egen vekst i prosent per år (for eksempel flere stasjoner eller brukere).
-  if (path === '/api/v1/forecast') {
-    const extra = Number(url.searchParams.get('extra') || 0);
-    if (!Number.isFinite(extra) || extra < -90 || extra > 1000) return json({ error: 'extra er prosent per år, fra -90 til 1000' }, 400);
-    const [list, usage, hist] = await Promise.all([reports(env.STATUS_DB, services(env)), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'd1_hist')]);
-    return json(forecast(usage?.value, { reports: list, hist: hist?.value || {}, extra: extra / 100 }) || { error: 'Mangler tall for bruken' }, usage?.value ? 200 : 503);
-  }
-  if (path === '/api/v1/metrics' || path === '/api/v1/series') {
-    const now = Date.now();
-    const [list, usage] = await Promise.all([reports(env.STATUS_DB, services(env), now), getKv(env.STATUS_DB, 'usage')]);
-    const all = collect(await loadInputs(env.STATUS_DB, list, usage?.value || null, now));
-    if (path === '/api/v1/metrics') return json({ generated: new Date(now).toISOString(), metrics: catalog(all) });
-    const q = parseQuery(url.searchParams, now);
-    if (q.error) return json({ error: q.error }, 400);
-    return json(series(all, q));
-  }
+  if (path === '/api/v1/forecast') return answer(() => forecastData(env, url.searchParams.get('extra')), trace, 'hofstadnet.forecast.read');
+  if (path === '/api/v1/metrics' || path === '/api/v1/series') return answer(() => metricsData(env, url.searchParams, path.slice(8)), trace, 'hofstadnet.metrics.read');
   return json({ error: 'Ikke funnet' }, 404);
 }
 
@@ -100,6 +78,8 @@ export default {
     const url = new URL(req.url);
     const trace = traceFrom(req.headers.get('traceparent'));
     try {
+      // API-et og MCP med token står utenfor /api/, så Access ikke står foran dem (src/tokenapi.js)
+      if (isTokenPath(url.pathname)) return await tokenRoutes(req, env, trace);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, trace);
       if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
         return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
@@ -154,7 +134,10 @@ export default {
         } catch (e) { logError('hofstadnet.usage.fetch', e, { withMessage: true }); }
         try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { logError('hofstadnet.expiry.fetch', e); }
       }
-      if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }
+      if (hour === 3 && minute < 5) {
+        await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB);
+        try { const t = await cleanTokens(env); log('hofstadnet.token.clean', { 'hofstadnet.token.expired': t.expired, 'hofstadnet.token.no_access': t.no_access }); } catch (e) { logError('hofstadnet.token.clean', e); }
+      }
     })());
   },
 };

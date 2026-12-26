@@ -72,6 +72,7 @@
         <a href="#/avansert/kostnad" data-tab="kostnad">Kostnad</a>
         <a href="#/avansert/avhengigheter" data-tab="avhengigheter">Avhengigheter</a>
         <a href="#/avansert/logg" data-tab="logg">Logg</a>
+        <a href="#/avansert/api" data-tab="api">API</a>
       </nav>
       <section class="tab" data-tab="oversikt" aria-label="Oversikt">
         <div id="services" class="cards"></div>
@@ -106,6 +107,10 @@
           <div id="err-detail" class="card err-detail" hidden></div>
           <h2>Revisjon, feil og tilstand, siste 30 dager</h2>
           <div id="events"></div>
+        </section>
+        <section class="tab" data-tab="api" aria-labelledby="t-api" hidden>
+          <h2 id="t-api">API og MCP med token</h2>
+          <div id="tokens"></div>
         </section>
       </div>
       <p id="adv-updated" class="updated"></p>

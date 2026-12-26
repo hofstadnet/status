@@ -8,7 +8,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-11-21",
   // Workeren først for API-et og det åpne sammendraget. Resten er statiske filer.
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/status.json"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/status.json", "/token/*", "/mcp"] },
   "routes": [{ "pattern": "status.example.invalid", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
@@ -24,6 +24,12 @@
     // Månedsbudsjett i USD for kontoen hos Cloudflare (src/cost.js). Avansert og loggen varsler når anslaget passerer det.
     "BUDGET_USD": "10"
   },
+  // Fartsgrensene for API-et og MCP med token (src/tokenapi.js): per token og per adressen kallet kommer fra. Samme tall
+  // som PER_MINUTE og PER_MINUTE_IP der. namespace_id er unikt på kontoen (Flylogg 4341, Været 4342 og 4343).
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "4344", "simple": { "limit": 60, "period": 60 } },
+    { "name": "IP_LIMIT", "namespace_id": "4345", "simple": { "limit": 300, "period": 60 } }
+  ],
   "d1_databases": [
     // database_id hentes av publiseringen (worker.yml)
     { "binding": "STATUS_DB", "database_name": "hofstadnet-status", "database_id": "00000000-0000-0000-0000-000000000000" }
