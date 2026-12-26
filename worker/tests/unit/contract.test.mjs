@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSnapshot, shownState, ContractError, SILENT_AFTER_MS } from '../../src/contract.js';
+import { cleanSnapshot, cleanDetail, cleanText, shownState, ContractError, SILENT_AFTER_MS } from '../../src/contract.js';
 
 const now = Date.parse('2026-12-25T12:00:00Z');
 const base = () => ({
@@ -40,7 +40,7 @@ test('avviser feil schema, tjeneste, tid, tilstand og for store rapporter', () =
     { schema: 'x' }, { service: 'annen' }, { at: 'i går' }, { at: '2026-12-25T13:00:00Z' }, { at: '2026-12-24T12:00:00Z' },
     { ok: 'ja' }, { state: 'bra' },
   ]) assert.throws(() => cleanSnapshot({ ...base(), ...change }, opts), ContractError, JSON.stringify(change));
-  assert.throws(() => cleanSnapshot({ ...base(), jobs: { a: 'x'.repeat(20000) } }, opts), ContractError);
+  assert.throws(() => cleanSnapshot({ ...base(), jobs: { a: 'x'.repeat(60000) } }, opts), ContractError);
   assert.throws(() => cleanSnapshot(null, opts), ContractError);
   assert.throws(() => cleanSnapshot([], opts), ContractError);
 });
@@ -67,6 +67,9 @@ test('eksemplene i skjemaet tas imot som de er', async () => {
     const want = { ...ex, version: ex.version == null ? null : String(ex.version), ok: ex.ok && ex.state === 'ok' };
     // Felt som er tomme objekter i skjemaet, har null-verdier etter mottaket
     if (Object.keys(ex.slo_28d).length === 0) want.slo_28d = { availability: null, latency: null, freshness: null };
+    // detail: valgfrie felt som mangler i eksempelet, blir null; alt som står der, kommer gjennom
+    want.detail = ex.detail ? cleanDetail(ex.detail) : null;
+    if (ex.detail) for (const k of Object.keys(ex.detail)) assert.equal(s.detail[k].length, ex.detail[k].length, k);
     assert.deepEqual(s, want, ex.service + ' ' + ex.state);
   }
 });
@@ -82,4 +85,20 @@ test('mottaket kjenner alle feltene og tilstandene i skjemaet', async () => {
   for (const s of schema.properties.errors.properties.api.enum) assert.deepEqual(one({ errors: { api: s } }).errors, { api: s });
   const backup = schema.properties.backup.oneOf.find((x) => x.type === 'object').properties.state.enum;
   for (const s of backup) assert.equal(one({ backup: { state: s, age_h: 1 } }).backup.state, s);
+});
+
+test('detail: ukjente felt og former tas bort, og feiltekster mister adressene', () => {
+  const d = cleanDetail({
+    api_days: [{ day: '2026-07-15', requests: 5, errors: 0, slow: 0, avg_ms: 10, ekstra: 'x' }, { day: 'i dag', requests: 1 }],
+    jobs: [{ id: 'harvest', state: 'failed', error: 'svar 503 fra https://kilde.example.invalid/a?b=1 og vert.example.no' }, { id: 'Ugyldig', state: 'ok' }, { id: 'x', state: 'rar' }],
+    events: [{ at: '2026-07-15T10:00:00Z', kind: 'audit', action: 'token.create', by: 'owner', who: 'Navn Navnesen' }, { at: 'aldri', kind: 'audit', action: 'x' }, { at: '2026-07-15T10:00:00Z', kind: 'annet', action: 'x' }],
+    hemmelig: [1],
+  });
+  assert.deepEqual(d.api_days, [{ day: '2026-07-15', requests: 5, errors: 0, slow: 0, avg_ms: 10 }]);
+  assert.equal(d.jobs.length, 1);
+  assert.equal(d.jobs[0].error, 'svar 503 fra [adresse] og [adresse]');
+  assert.deepEqual(d.events, [{ at: '2026-07-15T10:00:00.000Z', kind: 'audit', action: 'token.create', by: 'owner' }]);
+  assert.equal(d.hemmelig, undefined);
+  assert.equal(cleanDetail('tekst'), null);
+  assert.equal(cleanText(''), null);
 });
