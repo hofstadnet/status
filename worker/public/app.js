@@ -621,6 +621,27 @@ function forecastChart(f) {
   return fig;
 }
 
+// Sammenligning med andre løsninger for databasen, regnet av fast drift (src/cost.js compare)
+function comparePanel(cmp) {
+  const out = [el('h3', 'sub', 'Andre løsninger for databasen')];
+  if (cmp.stale) out.push(el('p', 'health', `Prisene for alternativene er ${cmp.age_days} dager gamle (hentet ${cmp.fetched}). Sjekk dem før du bruker tallene.`));
+  const ids = cmp.alternatives.map((a) => a.id);
+  out.push(table([['Bruk'], ...cmp.alternatives.map((a) => [a.label, 'num'])],
+    cmp.rows.map((r) => {
+      const best = ids.reduce((b, id) => (r.costs[id] < r.costs[b] ? id : b), ids[0]);
+      return [{ text: r.factor === 1 ? 'Som i dag' : `${r.factor} ganger` }, ...ids.map((id) => ({ text: `${usd(r.costs[id])}${id === best ? ' ✓' : ''}`, cls: 'num' }))];
+    })));
+  const b = cmp.breakeven, label = (id) => cmp.alternatives.find((a) => a.id === id)?.label || id;
+  out.push(el('p', b && b.factor <= 1 ? 'health' : 'quiet', b
+    ? `Et bytte lønner seg først ved omtrent ${nf(1).format(b.factor)} ganger dagens bruk. Da koster Cloudflare ${usd(b.cloudflare)} i måneden og ${label(b.alternative)} ${usd(b.cost)}. Under det er Cloudflare billigst.`
+    : 'Cloudflare er billigst opp til minst 50 ganger dagens bruk.'));
+  const src = el('p', 'quiet');
+  src.append(`Regnet av fast drift i en hel måned: ${nf(1).format(cmp.basis.written_m)} mill. skrevne og ${nf(0).format(cmp.basis.read_m)} mill. leste rader, ${nf(1).format(cmp.basis.d1_gb)} GB i D1 og ${nf(1).format(cmp.basis.r2_gb)} GB i R2. Bare databasen og R2 er med her, og alle har Workers Paid (5 USD) i tillegg. Neon er Launch via Hyperdrive, og Turso er den billigste av Developer og Scaler. ✓ er billigst. Egen server er ikke med, fordi driftsarbeidet ikke kan regnes som en formel. Priser hentet ${cmp.fetched}: `);
+  cmp.alternatives.forEach((a, i) => { const l = el('a', null, a.label.replace(' (i dag)', '')); l.href = a.source; l.rel = 'noopener'; src.append(l, i < cmp.alternatives.length - 1 ? ', ' : '.'); });
+  out.push(src);
+  return out;
+}
+
 function costPanel(c, missing) {
   const w = el('div', 'cost');
   if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
@@ -662,6 +683,11 @@ function costPanel(c, missing) {
   w.append(table([['Tjeneste'], ['Over planen', 'num'], ['Skrevne rader', 'num'], ['Kall', 'num']],
     (svc.length ? svc : [['other', 0]]).map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: usd(v), cls: 'num' }, { text: wr(k), cls: 'num' }, { text: rq(k), cls: 'num' }])));
   w.append(el('p', 'quiet', 'Kostnaden over planen fordeles etter hvor mye hver tjeneste brukte. Andelene viser hvem som driver bruken også når den er gratis.'));
+
+  if (c.prices_stale) w.append(el('p', 'health', `Prisene er ${c.prices_age_days} dager gamle (hentet ${c.prices_fetched}). Sjekk prislistene og oppdater PRICES i src/cost.js.`));
+  const short = c.steady_month?.short || [];
+  if (short.length) w.append(el('p', 'health', `Fast drift er usikker: ${short.map((x) => `${x.name} har bare ${x.days} ${x.days === 1 ? 'dag' : 'dager'} med tall`).join(', ')}. Medianen kan derfor ha med engangsjobber som henting bakover, og sammenligningen og «Hva om» blir for høye. Tallene blir sikre etter en uke.`));
+  if (c.compare) w.append(...comparePanel(c.compare));
 
   w.append(el('h3', 'sub', 'Hva om bruken øker'));
   const label = (id) => c.items.find((x) => x.id === id)?.label || id;
