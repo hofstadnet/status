@@ -8,7 +8,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-11-21",
   // Workeren først for API-et og det åpne sammendraget. Resten er statiske filer.
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/status.json", "/token/*", "/mcp"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/status.json", "/token/*", "/mcp", "/ingest/*"] },
   "routes": [{ "pattern": "status.example.invalid", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,

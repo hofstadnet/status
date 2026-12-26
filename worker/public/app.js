@@ -831,6 +831,38 @@ function expiryPanel(x) {
   return w;
 }
 
+// Fornyeren av Cloudflare-tokenene (token-rotator): siste kjøring og loggen, bare navn og datoer (src/rotation.js)
+const ROT_RESULT = { ok: ['up', 'I orden'], due: ['degraded', 'Skal fornyes'], planned: ['degraded', 'Bare plan'], renewed: ['up', 'Fornyet'], failed: ['down', 'Feilet'] };
+function rotationPanel(x) {
+  const w = el('div');
+  if (!x) { w.append(el('p', 'quiet', 'Fornyeren er ikke satt opp i denne publiseringen (ROTATION_REPORT_KEY mangler).')); return w; }
+  const last = x.last?.report;
+  if (!last) { w.append(el('p', 'quiet', 'Ingen rapport ennå. Fornyeren melder seg hver natt etter at den er satt opp.')); return w; }
+  const hours = Math.floor((Date.now() - x.last.received) / 36e5);
+  const silent = hours >= x.silent_hours;
+  const head = el('p');
+  head.append(badge(silent || !last.ok ? 'down' : 'up', true, silent ? 'Stille' : last.ok ? 'I orden' : 'Feilet'),
+    ` Siste kjøring ${when(last.at)}${last.mode && last.mode !== 'on' ? ` (${last.mode === 'plan' ? 'bare plan' : 'slått av'})` : ''}.`,
+    last.self?.expires ? ` Fornyerens eget token går ut ${last.self.expires}.` : '');
+  w.append(head);
+  if (last.problems?.length) { const ul = el('ul'); for (const p of last.problems) ul.append(el('li', null, p)); w.append(ul); }
+  if (last.tokens?.length) {
+    w.append(table([['Token'], ['Repo'], ['Går ut'], ['Dager igjen', 'num'], ['Resultat']], last.tokens.map((t) => {
+      const [lvl, txt] = ROT_RESULT[t.result] || ['unknown', t.result];
+      return [{ text: t.name }, { text: t.repo || '' }, { text: t.expires || '–' }, { text: t.days_left == null ? '–' : nf(0).format(t.days_left), cls: 'num' }, { node: badge(lvl, true, txt) }];
+    })));
+  }
+  if (x.log?.length) {
+    w.append(el('h3', null, 'Kjøringene'));
+    w.append(table([['Når'], ['Resultat'], ['Fornyet'], ['Feilet']], x.log.slice(0, 30).map((r) => [
+      { text: when(r.at) }, { node: badge(r.ok ? 'up' : 'down', true, r.ok ? 'I orden' : 'Feil') },
+      { text: r.renewed?.length ? r.renewed.join(', ') : '–' }, { text: r.failed?.length ? r.failed.join(', ') : (r.problems ? `${r.problems} problem` : '–') },
+    ])));
+  }
+  w.append(el('p', 'quiet', `Du får e-post når en kjøring feiler, og hvis fornyeren ikke har meldt seg på ${x.silent_hours} timer. Verdiene til tokenene kommer aldri hit.`));
+  return w;
+}
+
 // ---- Slå opp en feilkode fra en av sidene ----
 
 // Forklaring på vanlig norsk av det første treffet: hva som skjedde, i hvilken tjeneste og del, og hva som kan gjøres
@@ -1211,6 +1243,7 @@ async function showAdvanced() {
     // Et skjema som er åpent, skal ikke viskes ut når siden oppdaterer seg hvert minutt
     lastExpiry = s.expiry;
     if (!$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(s.expiry));
+    $('#rotation').replaceChildren(rotationPanel(s.rotation));
     if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     if (!$('#tokens').childElementCount) $('#tokens').replaceChildren(tokenPanel());
     $('#adv-parts').hidden = false;
