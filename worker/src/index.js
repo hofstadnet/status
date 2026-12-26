@@ -8,6 +8,8 @@
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
 import { log, logError } from './log.js';
+import { traceFrom, traceFields, shortId } from './trace.js';
+import { lookupTrace, validId } from './lookup.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor } from './access.js';
 import { cleanSnapshot, ContractError } from './contract.js';
@@ -36,7 +38,7 @@ async function openStatus(env) {
   return body;
 }
 
-async function handleApi(req, env) {
+async function handleApi(req, env, trace) {
   const path = new URL(req.url).pathname;
   const user = await userFor(req, env);
   // «Logg inn» går hit. Access logger inn, og Workeren sender tilbake til den avanserte delen. Bare faste adresser.
@@ -47,6 +49,11 @@ async function handleApi(req, env) {
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
+  // Slå opp en feilkode fra en av sidene i loggene til alle tjenestene
+  const m = /^\/api\/v1\/trace\/([0-9a-f]{8,32})$/.exec(path);
+  if (m && validId(m[1])) {
+    try { return json(await lookupTrace(env, m[1])); } catch (e) { logError('hofstadnet.trace.lookup', e, traceFields(trace)); return json({ error: 'Fikk ikke søkt i loggene', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 502); }
+  }
   if (path === '/api/v1/services') {
     const [list, probes, usage, expiry] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
       getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry')]);
@@ -62,8 +69,9 @@ async function handleApi(req, env) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const trace = traceFrom(req.headers.get('traceparent'));
     try {
-      if (url.pathname.startsWith('/api/')) return await handleApi(req, env);
+      if (url.pathname.startsWith('/api/')) return await handleApi(req, env, trace);
       if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
         return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
           headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' },
@@ -71,8 +79,8 @@ export default {
       }
       return env.ASSETS.fetch(req);
     } catch (e) {
-      logError('hofstadnet.request.failed', e, { 'http.route': url.pathname.startsWith('/api/') ? '/api/*' : '/*' });
-      return json({ error: 'Noe gikk galt' }, 500);
+      logError('hofstadnet.request.failed', e, { 'http.route': url.pathname.startsWith('/api/') ? '/api/*' : '/*', ...traceFields(trace) });
+      return json({ error: 'Noe gikk galt', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 500);
     }
   },
 
