@@ -46,3 +46,15 @@ test('lookupTrace søker på trace_id og gir bare faste felt', async () => {
   const denied = await lookupTrace({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'a' }, 'abcdef12', { fetcher: async () => new Response('', { status: 403 }) });
   assert.match(denied.error, /Observability Read/);
 });
+
+test('pickEvent leser feltene også når Cloudflare har gjort punktum om til nestede objekter', () => {
+  const e = { $workers: { scriptName: 'wx' }, $metadata: { timestampNs: '1798313600000000000', level: 'error' },
+    source: { event: { name: 'hofstadnet.api.failed' }, severity_text: 'ERROR', service: { name: 'wx' }, error: { type: 'Error' }, http: { route: 'v1/stations', response: { status_code: 500 } }, trace_id: 'a'.repeat(32), url: 'skal ikke med' } };
+  const x = pickEvent(e);
+  assert.equal(x['event.name'], 'hofstadnet.api.failed');
+  assert.equal(x['error.type'], 'Error');
+  assert.equal(x['http.route'], 'v1/stations');
+  assert.equal(String(x['http.response.status_code']), '500');
+  assert.equal(x['service.name'], 'wx');
+  assert.ok(!JSON.stringify(x).includes('skal ikke med'));
+});

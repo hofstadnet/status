@@ -295,3 +295,4 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .mline.c8 { stroke: var(--c8); } .mdot.c8, .sw.c8 { fill: var(--c8); background: var(--c8); }
 @media (max-width: 560px) { .cost .figs { grid-template-columns: 1fr; } .cost .wide { display: none; } }
 .cost td.num { white-space: nowrap; }
+.trace-out .copy, .log .copy { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }

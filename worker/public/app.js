@@ -589,6 +589,44 @@ function expiryPanel(x) {
 
 // ---- Slå opp en feilkode fra en av sidene ----
 
+// Forklaring på vanlig norsk av det første treffet: hva som skjedde, i hvilken tjeneste og del, og hva som kan gjøres
+const TRACE_EVENT_TEXT = {
+  'hofstadnet.api.failed': 'Et kall til API-et feilet inne i tjenesten, og siden fikk en intern feil (500)',
+  'hofstadnet.request.failed': 'En forespørsel feilet inne i tjenesten',
+  'hofstadnet.upstream.failed': 'Tjenesten fikk ikke svar fra en annen tjeneste den er avhengig av',
+  'hofstadnet.job.failed': 'En fast jobb feilet',
+};
+const TRACE_ERROR_TEXT = { Error: 'en feil i koden eller i dataene', TypeError: 'en feil i koden (feil type verdi)', D1_ERROR: 'en feil i databasen', AbortError: 'tidsavbrudd', TimeoutError: 'tidsavbrudd' };
+function traceExplain(x) {
+  const svc = svcName(x['service.name'] || x.script || '') || 'en tjeneste';
+  const what = TRACE_EVENT_TEXT[x['event.name']] || (x.severity_text === 'ERROR' ? 'En feil ble logget' : 'En hendelse ble logget');
+  const parts = [`${what} i ${svc}`];
+  if (x['http.route']) parts.push(`under ${x['http.route']}`);
+  let t = `${parts.join(' ')}${x.at ? `, ${when(x.at)}` : ''}.`;
+  const et = x['error.type'];
+  if (et) t += ` Feiltypen er ${et}${TRACE_ERROR_TEXT[et] ? `, som betyr ${TRACE_ERROR_TEXT[et]}` : ''}.`;
+  t += ' Prøv igjen om litt. Gjentar det seg, ligger detaljene i loggene til tjenesten hos Cloudflare under samme kode.';
+  return t;
+}
+
+// Kopiknapp på hver linje: hele linjen som lesbar tekst med feilkoden, så den kan limes inn i en sak eller melding
+function copyButton(text, label) {
+  const b = el('button', 'btn small copy', 'Kopier');
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Kopiert'; } catch { b.textContent = 'Fikk ikke kopiert'; }
+    setTimeout(() => { b.textContent = 'Kopier'; }, 2000);
+  });
+  return b;
+}
+function traceCopy(x, id) {
+  const lines = [['Feilkode', id], ['Tid', x.at ? when(x.at) : ''], ['Tjeneste', svcName(x['service.name'] || x.script || '')], ['Hendelse', x['event.name']],
+    ['Alvor', x.severity_text], ['Feiltype', x['error.type']], ['Del', x['http.route']], ['Status', x['http.response.status_code']], ['Forklaring', traceExplain(x)]]
+    .filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
+  return copyButton(lines, 'Kopier linjen med feilkoden');
+}
+
 function tracePanel() {
   const form = el('form', 'filters trace-form');
   const label = el('label', null, 'Feilkode');
@@ -607,9 +645,10 @@ function tracePanel() {
       const r = await getJson(`/api/v1/trace/${id}`);
       if (r.error) { out.replaceChildren(el('p', 'quiet', r.error)); return; }
       if (!r.events.length) { out.replaceChildren(el('p', 'quiet', 'Fant ingenting de siste 7 dagene. Koden kan være eldre, eller fra et kall som ikke ble logget.')); return; }
-      out.replaceChildren(table([['Tid'], ['Tjeneste'], ['Hendelse'], ['Alvor'], ['Feiltype'], ['Del'], ['Status', 'num']],
+      const first = r.events.find((x) => x.severity_text === 'ERROR') || r.events[0];
+      out.replaceChildren(el('p', 'health', traceExplain(first)), table([['Tid'], ['Tjeneste'], ['Hendelse'], ['Alvor'], ['Feiltype'], ['Del'], ['Status', 'num'], ['', 'num']],
         r.events.map((x) => [{ text: x.at ? when(x.at) : '–' }, { text: x['service.name'] || x.script || '–' }, { text: x['event.name'] || '–' },
-          { text: x.severity_text || '–' }, { text: x['error.type'] || '' }, { text: x['http.route'] || '' }, { text: x['http.response.status_code'] ?? '', cls: 'num' }])));
+          { text: x.severity_text || '–' }, { text: x['error.type'] || '' }, { text: x['http.route'] || '' }, { text: x['http.response.status_code'] ?? '', cls: 'num' }, { node: traceCopy(x, id), cls: 'num' }])));
     } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke søkt i loggene.${codeText(e)}`)); }
   });
   const w = el('div'); w.append(form, out);
@@ -653,9 +692,12 @@ function eventLog(services) {
   box.append(bar);
   const shown = all.filter((e) => (!logFilter.service || e.service === logFilter.service) && (!logFilter.kind || e.kind === logFilter.kind));
   if (!shown.length) { box.append(el('p', 'quiet', 'Ingen hendelser siste 30 dager.')); return box; }
-  box.append(table([['Når'], ['Tjeneste'], ['Type'], ['Hva'], ['Hvem']],
+  const kindText = (e) => (e.kind === 'error' ? 'Feil' : 'Revisjon');
+  const lineText = (e) => [['Når', when(e.at)], ['Tjeneste', svcName(e.service)], ['Type', kindText(e)], ['Hva', eventText(e)], ['Hendelse', e.action], ['Hvem', BY[e.by] || '–']]
+    .map(([k, v]) => `${k}: ${v}`).join('\n');
+  box.append(table([['Når'], ['Tjeneste'], ['Type'], ['Hva'], ['Hvem'], ['', 'num']],
     shown.slice(0, 200).map((e) => [{ text: when(e.at) }, { text: svcName(e.service) }, { node: e.kind === 'error' ? badge('failed', true, 'Feil') : el('span', 'lvl lvl-unknown small', 'Revisjon') },
-      { text: eventText(e) }, { text: BY[e.by] || '–' }])));
+      { text: eventText(e) }, { text: BY[e.by] || '–' }, { node: copyButton(lineText(e), 'Kopier linjen'), cls: 'num' }])));
   return box;
 }
 const JOB_STATE = { ok: 'ok', failed: 'failed', late: 'late', never: 'never' };

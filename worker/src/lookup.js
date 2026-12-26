@@ -14,7 +14,9 @@ export function pickEvent(e) {
   const out = { at: null, script: text(e?.$workers?.scriptName) ?? text(e?.$metadata?.service), trace_id: text(s.trace_id) };
   const ns = Number(e?.$metadata?.timestampNs);
   if (Number.isFinite(ns)) out.at = new Date(Math.floor(ns / 1e6)).toISOString();
-  for (const k of KEEP) if (s[k] != null) out[k] = text(s[k]);
+  // Cloudflare gjør punktum i feltnavn om til nestede objekter («event.name» blir event: { name }), så begge leses
+  const get = (k) => (s[k] != null ? s[k] : k.split('.').reduce((o, p) => (o && typeof o === 'object' ? o[p] : undefined), s));
+  for (const k of KEEP) { const v = get(k); if (v != null && typeof v !== 'object') out[k] = text(v); }
   if (!out['severity_text'] && e?.$metadata?.level) out.severity_text = text(String(e.$metadata.level).toUpperCase());
   return out;
 }
