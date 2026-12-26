@@ -303,3 +303,10 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .forecast .presets .btn, .forecast input { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; }
 .forecast input { width: 7em; color: var(--ink); }
 @media (max-width: 560px) { .forecast .wide { display: none; } }
+.why ul { margin: 4px 0 8px; padding-left: 20px; }
+.why li { margin: 2px 0; }
+.row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.err-detail { margin: 12px 0 20px; }
+.err-detail .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.err-detail .copy, .why .copy { min-height: 32px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.chart .bar-err { fill: var(--c1); }
