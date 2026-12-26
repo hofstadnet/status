@@ -187,6 +187,15 @@ Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så
 - Grenser: 60 kall i minuttet per token og 300 fra samme adresse (bindingene `API_LIMIT` og `IP_LIMIT`), og 2000 i
   døgnet per token. Loggene får aldri tokenet, e-postadressen eller innhold fra forespørselen.
 
+### Konto
+
+`/konto/` og `/api/konto/` sendes til den felles kontoen ([hofstadnet/account](https://github.com/hofstadnet/account),
+Worker `hofstadnet-account`) over service binding `ACCOUNT` (`src/konto.js`). Konto-siden er bare filer og åpen som
+resten av siden. `/api/konto/` står bak Access, og Workeren sjekker JWT-en selv før kallet går videre med e-postadressen
+og siden `status`. Konto avgjør hva personen ser og kan gjøre der. Mangler bindingen eller svarer ikke Konto, blir svaret
+en feil, aldri tilgang. Avansert er fortsatt bare for eieren (`src/access.js`), uansett hva Konto svarer. Lenken
+«Konto» står i menyen når du er logget inn.
+
 ### Under en sti
 
 Siden kan også stå under en sti på en annen adresse, for eksempel `/status/` på en samlet side, i tillegg til på

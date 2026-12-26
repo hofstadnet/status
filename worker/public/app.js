@@ -1228,6 +1228,7 @@ async function showAdvanced() {
     window.HnSso?.signedIn();
     $('#login').hidden = true;
     $('#logout').hidden = false;
+    $('#konto').hidden = false;
     // Tjenester som aldri har meldt (som en ny tjeneste før første rapport), vises bare som en linje
     const live = s.services.filter((x) => x.report);
     const waiting = s.services.filter((x) => !x.report).map((x) => svcName(x.service));
