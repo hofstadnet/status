@@ -172,6 +172,17 @@ export function steadyMonth(usage, now = Date.now()) {
   return out;
 }
 
+/**
+ * Databasene med færre enn 7 dager med skrevne rader de siste 14: fast drift for dem bygger på få dager, og kan ha med
+ * henting bakover. Avansert sier fra, så tallene ikke leses som sikre.
+ */
+export function shortHistory(usage, now = Date.now()) {
+  const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
+  return Object.entries(usage?.d1 || {}).map(([name, d]) => ({ name, days: last14.filter((k) => d.written && k in d.written).length, rows: med14(d.written, last14) }))
+    .filter((x) => x.days < 7 && x.rows > 1e5).map(({ name, days }) => ({ name, days }));
+}
+const med14 = (series, days) => { const x = days.filter((k) => series && k in series).map((k) => num(series[k])).sort((a, b) => a - b), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
+
 /** Kostnaden fordelt på tjenestene etter andelen av bruken (det over planen deles i samme forhold). */
 function split(total, a, key) {
   const by = {};
@@ -228,7 +239,7 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const b = Number.isFinite(budget) && budget > 0 ? budget : null;
   return {
     at: new Date(usage.at || now).toISOString(), estimate: true, currency: PRICES.currency, prices_fetched: PRICES.fetched, plan: PRICES.plan,
-    nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal }, compare: compare(base, now),
+    nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal, short: shortHistory(usage, now) }, compare: compare(base, now),
     prices_age_days: Math.floor((now - Date.parse(PRICES.fetched)) / 864e5), prices_stale: (now - Date.parse(PRICES.fetched)) / 864e5 > PRICE_MAX_AGE_DAYS,
     base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
     logs_missing: !usage.logs,

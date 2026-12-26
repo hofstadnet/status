@@ -99,3 +99,8 @@ test('sammenligningen med andre løsninger følger formlene og finner hvor et by
   assert.equal(c.stale, false);
   assert.equal(compare({}, Date.parse('2027-06-01')).stale, true);
 });
+
+test('databaser med få dager med tall merkes, så fast drift ikke leses som sikker', () => {
+  const usage = { at: now, d1: { ny: { bytes: 0, written: { [day(1)]: 3e6, [day(2)]: 3e6 }, read: {} }, gammel: { bytes: 0, written: per(1e6), read: {} } }, workers: {}, r2: {}, r2ops: null, logs: {} };
+  assert.deepEqual(costs(usage, { now }).steady_month.short, [{ name: 'ny', days: 2 }]);
+});

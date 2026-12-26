@@ -685,6 +685,8 @@ function costPanel(c, missing) {
   w.append(el('p', 'quiet', 'Kostnaden over planen fordeles etter hvor mye hver tjeneste brukte. Andelene viser hvem som driver bruken også når den er gratis.'));
 
   if (c.prices_stale) w.append(el('p', 'health', `Prisene er ${c.prices_age_days} dager gamle (hentet ${c.prices_fetched}). Sjekk prislistene og oppdater PRICES i src/cost.js.`));
+  const short = c.steady_month?.short || [];
+  if (short.length) w.append(el('p', 'health', `Fast drift er usikker: ${short.map((x) => `${x.name} har bare ${x.days} ${x.days === 1 ? 'dag' : 'dager'} med tall`).join(', ')}. Medianen kan derfor ha med engangsjobber som henting bakover, og sammenligningen og «Hva om» blir for høye. Tallene blir sikre etter en uke.`));
   if (c.compare) w.append(...comparePanel(c.compare));
 
   w.append(el('h3', 'sub', 'Hva om bruken øker'));
