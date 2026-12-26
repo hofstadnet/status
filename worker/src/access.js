@@ -52,7 +52,7 @@ export async function accessEmail(req, env, fetcher = fetch) {
   return typeof payload.email === 'string' ? payload.email.toLowerCase() : null;
 }
 
-const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+export const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 /** Gir { email, owner: true } for eieren, ellers null. */
 export async function userFor(req, env, fetcher = fetch) {

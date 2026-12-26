@@ -316,3 +316,11 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .err-detail .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .err-detail .copy, .why .copy { min-height: 32px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .chart .bar-err { fill: var(--c1); }
+
+/* API og MCP med token */
+.tokens select { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: inherit; }
+.tokens .trace-form input { width: 26ch; font-family: inherit; }
+.token-made { border: 1px solid var(--rule); border-radius: 12px; padding: 12px; margin: 12px 0; display: grid; gap: 8px; justify-items: start; }
+.token-value { word-break: break-all; font: 14px var(--mono); }
+.token-config { margin: 0; max-width: 100%; overflow-x: auto; font: 13px/1.4 var(--mono); background: var(--surface); padding: 10px; border-radius: 10px; }
+.tokens .mono { font-family: var(--mono); }

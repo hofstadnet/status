@@ -4,6 +4,7 @@
 // - reports: siste rapport per tjeneste (renset av src/contract.js) og når den kom.
 // - report_log: tilstanden ved hver rapport i 30 dager, til oppetiden i den innloggede delen.
 // - probe_hour, probe_day: Workerens egne sjekker per time (8 dager) og per døgn (400 dager), src/probe.js.
+// - api_tokens: tokenene til API-et og MCP, bare SHA-256 av tokenet (src/tokenapi.js).
 // - app_kv: det åpne sammendraget fra Upptime (src/upptime.js) og fra de egne sjekkene (probe_state, probes).
 
 import { shownState, silentAfter, REPORT_EVERY_MS } from './contract.js';
@@ -12,7 +13,7 @@ import { reasons, reasonText } from './reason.js';
 export const LOG_DAYS = 30;
 // Bare at sjekken er ferdig, holdes i isolatet. Et delt løfte kan henge eller feile og stoppe alle kall til neste
 // publisering; nå prøver neste kall på nytt. To kall kan da sjekke samtidig, så addColumn tåler at kolonnen alt finnes.
-let done = false;
+const done = new WeakSet();
 
 async function addColumn(db, table, column, type) {
   const { results } = await db.prepare(`PRAGMA table_info(${table})`).all();
@@ -21,20 +22,22 @@ async function addColumn(db, table, column, type) {
 }
 
 export async function ensureSchema(db) {
-  if (done) return;
+  if (done.has(db)) return;
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS reports (service TEXT PRIMARY KEY, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS report_log (service TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (service, received))'),
     db.prepare('CREATE TABLE IF NOT EXISTS probe_hour (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
     db.prepare('CREATE TABLE IF NOT EXISTS probe_day (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
     db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
+    // Tokenene til API-et og MCP (src/tokenapi.js). Samme kolonner som i Været og Flylogg, så de kan samles senere.
+    db.prepare('CREATE TABLE IF NOT EXISTS api_tokens (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, hash TEXT NOT NULL UNIQUE, hint TEXT, scope TEXT NOT NULL DEFAULT \'read\', created_at INTEGER, expires_at INTEGER, last_used INTEGER, calls INTEGER, calls_day TEXT)'),
     // Det som utløper (src/expiry.js). Fasit for lista.
     db.prepare('CREATE TABLE IF NOT EXISTS expiry (id TEXT PRIMARY KEY, name TEXT NOT NULL, used_by TEXT, renew TEXT, expires TEXT, notify_days INTEGER NOT NULL DEFAULT 45, note TEXT, updated INTEGER NOT NULL, notified INTEGER)'),
   ]);
   await addColumn(db, 'reports', 'version', 'TEXT');
   // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
   await addColumn(db, 'report_log', 'reason', 'TEXT');
-  done = true;
+  done.add(db);
 }
 
 export async function saveReport(db, snap, now = Date.now()) {

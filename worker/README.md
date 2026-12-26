@@ -57,13 +57,13 @@ sjekker at eksemplene i skjemaet tas imot uten at noe går tapt, og at `StatusIn
 kontrakten. Den daglige kontrollen i hofstadnet/operations (`contracts.json`) melder fra når kopiene ikke er like.
 `src/contract.js` bygger et nytt objekt av de kjente feltene og dropper resten:
 
-| Felt | Innhold |
-| --- | --- |
-| `schema`, `service`, `at`, `ok`, `state` | Obligatoriske. `service` må stå i `SERVICES` (wrangler.jsonc), `at` være under 6 timer gammel |
-| `version` | Heltall eller kort tekst |
-| `jobs`, `errors` | Korte faste id-er (a–z, 0–9, bindestrek) med tilstand fra en fast liste |
-| `sources`, `api_24h`, `slo_28d`, `backup`, `size` | Bare tall og tilstander |
-| `detail` (valgfritt) | Grafdata (`api_days`, `areas_7d`, `size_days`, `harvest_days`), jobbene (`jobs`: tilstand, sist kjørt, sist i orden, neste, tid, antall, takt, kort feiltekst) og hendelsene (`events`: tid, revisjon eller feil, handling, `owner`/`user`/`system`) |
+| Felt                                              | Innhold                                                                                                                                                                                                                                              |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `service`, `at`, `ok`, `state`          | Obligatoriske. `service` må stå i `SERVICES` (wrangler.jsonc), `at` være under 6 timer gammel                                                                                                                                                        |
+| `version`                                         | Heltall eller kort tekst                                                                                                                                                                                                                             |
+| `jobs`, `errors`                                  | Korte faste id-er (a–z, 0–9, bindestrek) med tilstand fra en fast liste                                                                                                                                                                              |
+| `sources`, `api_24h`, `slo_28d`, `backup`, `size` | Bare tall og tilstander                                                                                                                                                                                                                              |
+| `detail` (valgfritt)                              | Grafdata (`api_days`, `areas_7d`, `size_days`, `harvest_days`), jobbene (`jobs`: tilstand, sist kjørt, sist i orden, neste, tid, antall, takt, kort feiltekst) og hendelsene (`events`: tid, revisjon eller feil, handling, `owner`/`user`/`system`) |
 
 Aldri navn på kilder eller stasjoner, brukere eller adresser. Feiltekstene i `detail.jobs` renses for adresser igjen her
 (`cleanText`). Rapporter over 48 KB avvises.
@@ -73,17 +73,17 @@ Aldri navn på kilder eller stasjoner, brukere eller adresser. Feiltekstene i `d
 Rapporten er et sammendrag per dag og ikke OTLP, fordi Cloudflare ikke sender målinger med OTLP (desember 2026). Feltene
 kobles slik til navnene i OpenTelemetry (hofstadnet/guidelines, `observability.md`):
 
-| Felt i rapporten | OpenTelemetry |
-| --- | --- |
-| `service` | `service.name` |
-| `version` | `service.version` |
-| `api_24h.requests`, `detail.api_days[].requests` | antall i `http.server.request.duration` |
-| `api_24h.errors`, `detail.api_days[].errors` | samme, med `http.response.status_code` 5xx og `error.type` |
-| `detail.api_days[].avg_ms`, `detail.areas_7d[].max_ms` | `http.server.request.duration` (OTel bruker sekunder, her ms) |
-| `detail.areas_7d[].area` | `http.route` (bare den første delen av ruten) |
-| `size.db_bytes`, `detail.size_days[].db_bytes` | `db.client.*` har ikke størrelse: `hofstadnet.db.size` (byte) |
-| `detail.jobs[]` | `hofstadnet.job.*`: `id`, `state`, `last_at`, `ms` (varighet) |
-| `detail.events[]` | logghendelser: `action` er `event.name`, `kind` `error` gir `severity_text` `ERROR` |
+| Felt i rapporten                                       | OpenTelemetry                                                                       |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `service`                                              | `service.name`                                                                      |
+| `version`                                              | `service.version`                                                                   |
+| `api_24h.requests`, `detail.api_days[].requests`       | antall i `http.server.request.duration`                                             |
+| `api_24h.errors`, `detail.api_days[].errors`           | samme, med `http.response.status_code` 5xx og `error.type`                          |
+| `detail.api_days[].avg_ms`, `detail.areas_7d[].max_ms` | `http.server.request.duration` (OTel bruker sekunder, her ms)                       |
+| `detail.areas_7d[].area`                               | `http.route` (bare den første delen av ruten)                                       |
+| `size.db_bytes`, `detail.size_days[].db_bytes`         | `db.client.*` har ikke størrelse: `hofstadnet.db.size` (byte)                       |
+| `detail.jobs[]`                                        | `hofstadnet.job.*`: `id`, `state`, `last_at`, `ms` (varighet)                       |
+| `detail.events[]`                                      | logghendelser: `action` er `event.name`, `kind` `error` gir `severity_text` `ERROR` |
 
 Loggene fra Workeren har feltene `event.name`, `severity_text`, `service.name` og `error.type` (`src/log.js`).
 Sporing er av, fordi Cloudflare tar med IP, nettleserinfo og hele adressen i sporene.
@@ -149,13 +149,30 @@ tallene på nytt.
   - Endringer tas bare imot fra siden selv (`Origin` må være statussiden), så en annen side ikke kan sende skjemaet
     med innloggingen til eieren.
 
+### API og MCP med token
+
+Det samme som Avansert viser, kan leses med et token, for skript og for KI-assistenter (`src/tokenapi.js`). Bygd som i
+Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så tokenene kan samles på ett sted senere.
+
+- Eieren lager, ser og trekker tilbake tokenene i fanen **API** (`/api/v1/tokens`, bak innloggingen). Tokenet
+  (`stt_…`) vises én gang; bare SHA-256 av det lagres, med navn, utløp (7, 30, 90 eller 365 dager), sist brukt og
+  antall kall i dag. Høyst 10 tokener.
+- REST under `/token/v1/`: `status`, `services`, `errors?service=&action=`, `trace/{feilkode}`, `forecast?extra=`,
+  `metrics` og `series?metric=&entity=&from=&to=`. MCP (JSON-RPC over HTTP) på `/mcp`, med verktøyene i `TOOLS`.
+- Adressene står utenfor `/api/`, så Access ikke står foran dem. De godtar bare `Authorization: Bearer stt_…`, aldri
+  innloggingen, og kan bare lese.
+- Tokenet virker bare så lenge e-postadressen det ble laget med, står i `OWNER_EMAIL`. Ryddingen kl. 03 UTC sletter
+  tokener 30 dager etter utløp, og tokener til andre enn eieren.
+- Grenser: 60 kall i minuttet per token og 300 fra samme adresse (bindingene `API_LIMIT` og `IP_LIMIT`), og 2000 i
+  døgnet per token. Loggene får aldri tokenet, e-postadressen eller innhold fra forespørselen.
+
 ## Kommandoer
 
-| Kommando | Når |
-| --- | --- |
-| `npm ci` | Etter kloning og etter endringer i `package-lock.json` |
-| `npm run test:unit` | Etter endringer i `src/` |
-| `npm run dev` | Lokalt på http://localhost:4343/ (testbruker i `.dev.vars`: `DEV_USER`, `OWNER_EMAIL`) |
+| Kommando            | Når                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| `npm ci`            | Etter kloning og etter endringer i `package-lock.json`                                 |
+| `npm run test:unit` | Etter endringer i `src/`                                                               |
+| `npm run dev`       | Lokalt på http://localhost:4343/ (testbruker i `.dev.vars`: `DEV_USER`, `OWNER_EMAIL`) |
 
 ## Publisering og bytte av adresse
 
