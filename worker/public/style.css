@@ -204,3 +204,28 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 /* Bare her: «Oversikt» og «Avansert» er lengre enn lenkene i wx, så oppdater-knappen skjules på smal skjerm (siden
    oppdateres av seg selv hvert minutt) */
 @media (max-width: 420px) { #refresh { display: none; } .nav > a { padding: 0 8px; } }
+
+/* Avansert: grafer, jobber og logg. Én serie per graf (ingen tegnforklaring), verdiene i tittelen på hver søyle og
+   hvert punkt (hover og skjermleser), og feil i statusfargen. */
+.chart-group { margin: 0 0 18px; }
+.chart-group h3 { font: 700 16px/1.2 var(--display); color: var(--ink); margin: 14px 4px 8px; }
+.charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.chart { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); padding: 10px 12px 8px; box-shadow: var(--shadow); }
+.chart figcaption { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .axis { stroke: var(--rule); stroke-width: 1; }
+.chart .tick { font: 10px var(--mono); fill: var(--soft); }
+.chart .tick.end { text-anchor: end; }
+.chart .s-main { fill: var(--link); }
+.chart .s-bad { fill: var(--bad); }
+.chart .line { fill: none; stroke: var(--link); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .hit { fill: transparent; }
+.chart .hit:hover { fill: var(--link); fill-opacity: .35; }
+.chart rect:hover { opacity: .75; }
+.chart .quiet { margin: 4px 0 0; font-size: 12.5px; }
+.areas { margin: 10px 0 0; }
+.areas summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--link); font-weight: 500; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; }
+.filters label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); }
+.filters select { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: inherit; }
+#jobs td:last-child, #events td:nth-child(4) { white-space: normal; min-width: 12ch; }

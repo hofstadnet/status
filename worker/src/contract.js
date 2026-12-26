@@ -1,12 +1,13 @@
 // Kontrakten for det wx og flights sender (hofstadnet-status/1), over service binding til StatusIngest.report().
 //
-// Bare tilstander og tall: aldri navn på kilder eller stasjoner, adresser eller feiltekst. Mottaket bygger et nytt
-// objekt av de kjente feltene og dropper resten, så noe som sendes ved en feil, aldri lagres eller vises.
+// Bare tilstander og tall: aldri navn på kilder eller stasjoner, brukere eller adresser. Feltet detail har korte
+// feiltekster fra jobbene, og de renses for adresser her også. Mottaket bygger et nytt objekt av de kjente feltene og
+// dropper resten, så noe som sendes ved en feil, aldri lagres eller vises.
 // Nye felt legges inn her og i README-en (worker/README.md) i samme pull request.
 
 export const SCHEMA = 'hofstadnet-status/1';
 /** Største snapshot som tas imot, målt som JSON. */
-export const MAX_BYTES = 16 * 1024;
+export const MAX_BYTES = 48 * 1024;
 /** Uten ny rapport på så lang tid vises tjenesten som stille, altså feil. */
 export const SILENT_AFTER_MS = 15 * 60 * 1000;
 
@@ -72,6 +73,7 @@ export function cleanSnapshot(raw, { services, now = Date.now() }) {
     slo_28d: null,
     backup: null,
     size: null,
+    detail: cleanDetail(raw.detail),
   };
   if (isObj(raw.sources)) out.sources = { total: count(raw.sources.total), fresh: count(raw.sources.fresh) };
   if (isObj(raw.api_24h)) {
@@ -85,6 +87,37 @@ export function cleanSnapshot(raw, { services, now = Date.now() }) {
   if (isObj(raw.backup)) out.backup = { state: oneOf(BACKUP_STATES, raw.backup.state), age_h: amount(raw.backup.age_h) };
   if (isObj(raw.size)) out.size = { db_bytes: count(raw.size.db_bytes), rows: count(raw.size.rows) };
   return out;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const AREA = /^[a-z0-9][a-z0-9/_-]{0,40}$/;
+const ACTION = /^[a-z][a-z0-9._/-]{0,40}$/;
+const JOB_ID = /^[a-z][a-z0-9-]{0,30}$/;
+const time = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? new Date(t).toISOString() : null; };
+const list = (v, max, fn) => (Array.isArray(v) ? v.slice(0, max).filter(isObj).map(fn).filter(Boolean) : []);
+/** Feiltekst uten adresser, høyst 120 tegn. */
+export function cleanText(v) {
+  if (typeof v !== 'string' || !v) return null;
+  return v.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[adresse]').replace(/\b[\w.-]+\.(?:no|com|net|org|se|fi|invalid|io|dev|app)\b\S*/gi, '[adresse]')
+    .replace(/[\u0000-\u001f]/g, ' ').slice(0, 120);
+}
+
+/** detail (valgfritt): grafdata, jobbene og hendelsene til Avansert. Bare kjente felt med faste former. */
+export function cleanDetail(d) {
+  if (!isObj(d)) return null;
+  return {
+    api_days: list(d.api_days, 31, (x) => (DAY.test(x.day) ? { day: x.day, requests: count(x.requests), errors: count(x.errors), slow: count(x.slow), avg_ms: amount(x.avg_ms) } : null)),
+    areas_7d: list(d.areas_7d, 40, (x) => (AREA.test(x.area) ? { area: x.area, requests: count(x.requests), errors: count(x.errors), slow: count(x.slow), avg_ms: amount(x.avg_ms), max_ms: amount(x.max_ms), last_error_at: time(x.last_error_at) } : null)),
+    size_days: list(d.size_days, 31, (x) => (DAY.test(x.day) ? { day: x.day, db_bytes: count(x.db_bytes), rows: count(x.rows) } : null)),
+    harvest_days: list(d.harvest_days, 31, (x) => (DAY.test(x.day) ? { day: x.day, runs: count(x.runs), new: count(x.new), errors: count(x.errors) } : null)),
+    jobs: list(d.jobs, 40, (x) => (JOB_ID.test(x.id) && JOB_STATES.includes(x.state) ? {
+      id: x.id, state: x.state, last_at: time(x.last_at), ok_at: time(x.ok_at), next_at: time(x.next_at),
+      ms: amount(x.ms), n: count(x.n), every_h: amount(x.every_h), error: cleanText(x.error),
+    } : null)),
+    events: list(d.events, 100, (x) => (ACTION.test(x.action) && ['audit', 'error'].includes(x.kind) && time(x.at) ? {
+      at: time(x.at), kind: x.kind, action: x.action, by: ['owner', 'user', 'system'].includes(x.by) ? x.by : null,
+    } : null)),
+  };
 }
 
 /** Tilstanden som vises: tjenestens egen, eller «silent» når rapporten er for gammel eller mangler. */

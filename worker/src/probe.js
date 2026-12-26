@@ -163,6 +163,18 @@ export async function runProbes(db, { fetcher = fetch, now = Date.now, getKv, pu
   return { results, state };
 }
 
+/** Svartid og andel i orden per time siste 7 dager, til grafene i Avansert. Bare eieren ser dette. */
+export async function probeSeries(db, now = Date.now()) {
+  const { results } = await db.prepare('SELECT slug, t, n, ok, ms_sum, ms_n FROM probe_hour WHERE t >= ?1 ORDER BY t').bind(now - 7 * DAY).all();
+  const out = {};
+  for (const t of TARGETS) out[t.slug] = { name: t.name, url: t.url, hours: [] };
+  for (const r of results) {
+    if (!out[r.slug]) continue;
+    out[r.slug].hours.push({ t: new Date(r.t).toISOString(), uptime: share(r.n, r.ok), ms: avg(r.ms_n, r.ms_sum) });
+  }
+  return Object.values(out);
+}
+
 export async function trimProbes(db, now = Date.now()) {
   await db.batch([
     db.prepare('DELETE FROM probe_hour WHERE t < ?1').bind(now - HOUR_DAYS * DAY),

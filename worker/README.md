@@ -5,7 +5,8 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
 - **Oversikt** (åpen): oppe/nede, oppetid og svartid fra Workerens egen sjekk hvert 5. minutt, hendelser fra Upptime i
   dette repoet, og «i orden», «problem» eller «stille» per tjeneste. Bare de åpne adressene som også står i
   `.upptimerc.yml`, ingenting mer.
-- **Avansert** (bak innlogging, bare eieren, `OWNER_EMAIL`): jobber, ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
+- **Avansert** (bak innlogging, bare eieren, `OWNER_EMAIL`): jobber i alle tjenestene, grafer, samlet logg (revisjon og
+  feil), ferske kilder, API-kall og feil siste døgn, mål for 28 dager,
   sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
 - **Felles innlogging:** er man innlogget på Flylogg eller værsiden, logger «Avansert» inn selv med én tur innom
   `/api/login` (hintet `hn_innlogget` fra `public/sso.js`, beslutning 0028 i Flylogg). Hintet gir aldri tilgang, ett
@@ -55,11 +56,25 @@ kontrakten. Den daglige kontrollen i hofstadnet/operations (`contracts.json`) me
 | `version` | Heltall eller kort tekst |
 | `jobs`, `errors` | Korte faste id-er (a–z, 0–9, bindestrek) med tilstand fra en fast liste |
 | `sources`, `api_24h`, `slo_28d`, `backup`, `size` | Bare tall og tilstander |
+| `detail` (valgfritt) | Grafdata (`api_days`, `areas_7d`, `size_days`, `harvest_days`), jobbene (`jobs`: tilstand, sist kjørt, sist i orden, neste, tid, antall, takt, kort feiltekst) og hendelsene (`events`: tid, revisjon eller feil, handling, `owner`/`user`/`system`) |
 
-Aldri navn på kilder eller stasjoner, adresser eller feiltekst. Rapporter over 16 KB avvises.
+Aldri navn på kilder eller stasjoner, brukere eller adresser. Feiltekstene i `detail.jobs` renses for adresser igjen her
+(`cleanText`). Rapporter over 48 KB avvises.
 
-`service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx og flights skal
-ha binding-en.
+`service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx, flights og
+airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
+(wrangler.jsonc), gi den en binding `STATUS` til `hofstadnet-status` med entrypoint `StatusIngest`, og send
+`hofstadnet-status/1`, gjerne med `detail.jobs`. Før første rapport står den bare som «venter på første rapport».
+
+### Avansert
+
+- **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste.
+- **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først.
+- **Grafer:** svartid per time for hver adresse siste 7 dager (den egne sjekken, `probe_hour`), og per tjeneste kall,
+  feil, snittid og databasestørrelse per dag siste 30 dager, med tabell per del av API-et.
+- **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
+  det var eieren, en bruker eller systemet, aldri hvem. Statussiden lagrer bare siste rapport per tjeneste, så loggen
+  lever ikke lenger her enn i tjenesten selv.
 
 ## Kommandoer
 

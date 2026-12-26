@@ -12,7 +12,7 @@ import { userFor } from './access.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
 import { openSummary } from './open.js';
-import { runProbes, trimProbes } from './probe.js';
+import { runProbes, trimProbes, probeSeries } from './probe.js';
 import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
 const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
@@ -44,7 +44,10 @@ async function handleApi(req, env) {
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
   if (path === '/api/me') return json({ owner: user.owner });
-  if (path === '/api/v1/services') return json({ generated: new Date().toISOString(), services: await reports(env.STATUS_DB, services(env)) });
+  if (path === '/api/v1/services') {
+    const [list, probes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB)]);
+    return json({ generated: new Date().toISOString(), services: list, probes });
+  }
   return json({ error: 'Ikke funnet' }, 404);
 }
 

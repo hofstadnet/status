@@ -137,7 +137,172 @@ async function showOverview() {
 
 // ---- Avansert ----
 
-const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været' };
+const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom' };
+const svcName = (id) => SERVICE_NAME[id] || id;
+
+// ---- Grafer (SVG bygd med createElementNS, ingen HTML fra tekst) ----
+
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs = {}, text) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, String(v));
+  if (text != null) e.textContent = text;
+  return e;
+}
+const shortDay = (d) => { const [, m, dd] = d.split('-'); return `${+dd}.${+m}.`; };
+const shortHour = (iso) => { const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1}. kl. ${String(d.getHours()).padStart(2, '0')}`; };
+
+/**
+ * Ett diagram med én serie: søyler (bar) eller linje (line). points: [{ label, value }]. fmt: tekst til verdien.
+ * Hver søyle og hvert punkt har en tittel (hover og skjermleser), og høyeste og siste verdi står som tekst.
+ */
+function chart(title, points, { kind = 'bar', fmt = (v) => nf(0).format(v), cls = 's-main', empty = 'Ingen data ennå.' } = {}) {
+  const box = el('figure', 'chart');
+  box.append(el('figcaption', null, title));
+  const vals = points.filter((p) => p.value != null);
+  if (!vals.length) { box.append(el('p', 'quiet', empty)); return box; }
+  const W = 320, H = 120, L = 4, R = 4, T = 14, B = 18;
+  const max = Math.max(...vals.map((p) => p.value)) || 1;
+  // Søyler starter på null. En linje bruker spennet mellom laveste og høyeste, så endringer synes; da står laveste verdi som tekst.
+  const lo = kind === 'line' ? Math.min(...vals.map((p) => p.value)) : 0;
+  const span = max - lo || max || 1;
+  const x = (i) => L + ((W - L - R) * (points.length === 1 ? 0.5 : i / (points.length - 1)));
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / span);
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${title}. Høyeste ${fmt(max)}, siste ${fmt(vals.at(-1).value)}.` });
+  g.append(svg('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, class: 'axis' }));
+  if (kind === 'bar') {
+    const slot = (W - L - R) / points.length, bw = Math.max(2, Math.min(18, slot - 2));
+    points.forEach((p, i) => {
+      if (p.value == null) return;
+      const h = Math.max(p.value > 0 ? 1.5 : 0, H - B - y(p.value));
+      const rect = svg('rect', { x: L + slot * i + (slot - bw) / 2, y: H - B - h, width: bw, height: h, rx: Math.min(3, bw / 2), class: p.cls || cls });
+      rect.append(svg('title', {}, `${p.label}: ${fmt(p.value)}`));
+      g.append(rect);
+    });
+  } else {
+    let d = '', pen = false;
+    points.forEach((p, i) => { if (p.value == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`; pen = true; });
+    g.append(svg('path', { d, class: `line ${cls}` }));
+    points.forEach((p, i) => {
+      if (p.value == null) return;
+      const c = svg('circle', { cx: x(i), cy: y(p.value), r: 6, class: 'hit' });
+      c.append(svg('title', {}, `${p.label}: ${fmt(p.value)}`));
+      g.append(c);
+    });
+  }
+  g.append(svg('text', { x: L, y: 10, class: 'tick' }, kind === 'line' ? `${fmt(lo)} – ${fmt(max)}` : `høyest ${fmt(max)}`));
+  g.append(svg('text', { x: L, y: H - 4, class: 'tick' }, points[0].label));
+  g.append(svg('text', { x: W - R, y: H - 4, class: 'tick end' }, points.at(-1).label));
+  box.append(g);
+  return box;
+}
+
+function serviceCharts(s) {
+  const d = s.report?.detail;
+  const wrap = el('section', 'chart-group');
+  wrap.append(el('h3', null, svcName(s.service)));
+  if (!d) { wrap.append(el('p', 'quiet', 'Sender ikke detaljer ennå.')); return wrap; }
+  const days = d.api_days || [];
+  const grid = el('div', 'charts');
+  grid.append(
+    chart('Kall per dag', days.map((x) => ({ label: shortDay(x.day), value: x.requests }))),
+    chart('Feil (5xx) per dag', days.map((x) => ({ label: shortDay(x.day), value: x.errors })), { cls: 's-bad' }),
+    chart('Snittid per dag', days.map((x) => ({ label: shortDay(x.day), value: x.avg_ms })), { kind: 'line', fmt: msText }),
+    chart('Databasen per dag', (d.size_days || []).map((x) => ({ label: shortDay(x.day), value: x.db_bytes == null ? null : x.db_bytes / 1e6 })), { kind: 'line', fmt: (v) => `${nf(1).format(v)} MB` }),
+  );
+  if (d.harvest_days?.length) grid.append(chart('Nye målinger per dag', d.harvest_days.map((x) => ({ label: shortDay(x.day), value: x.new }))));
+  wrap.append(grid);
+  if (d.areas_7d?.length) {
+    const det = el('details', 'areas');
+    det.append(el('summary', null, 'API-et per del, siste 7 dager'));
+    det.append(table([['Del'], ['Kall', 'num'], ['Feil', 'num'], ['Trege', 'num'], ['Snitt', 'num'], ['Lengste', 'num'], ['Siste feil']],
+      d.areas_7d.map((a) => [{ text: a.area }, { text: nf(0).format(a.requests ?? 0), cls: 'num' }, { text: nf(0).format(a.errors ?? 0), cls: 'num' },
+        { text: nf(0).format(a.slow ?? 0), cls: 'num' }, { text: msText(a.avg_ms), cls: 'num' }, { text: msText(a.max_ms), cls: 'num' }, { text: a.last_error_at ? ago(a.last_error_at) : '–' }])));
+    wrap.append(det);
+  }
+  return wrap;
+}
+
+function probeCharts(probes) {
+  const wrap = el('section', 'chart-group');
+  wrap.append(el('h3', null, 'Sidene, sjekket hvert 5. minutt'));
+  const grid = el('div', 'charts');
+  for (const p of probes || []) {
+    if (!p.hours.length) continue;
+    const c = chart(`${p.name}: svartid per time`, p.hours.map((h) => ({ label: shortHour(h.t), value: h.ms })), { kind: 'line', fmt: msText });
+    const down = p.hours.filter((h) => h.uptime != null && h.uptime < 100).length;
+    c.append(el('p', 'quiet', down ? `${down} timer med feil siste 7 dager.` : 'Ingen feil siste 7 dager.'));
+    grid.append(c);
+  }
+  wrap.append(grid);
+  return wrap;
+}
+
+// ---- Jobbene i alle tjenestene ----
+
+const JOB_ORDER = { failed: 0, late: 1, never: 2, ok: 3 };
+function jobRows(services) {
+  const rows = [];
+  for (const s of services) {
+    const r = s.report;
+    if (!r) continue;
+    const det = r.detail?.jobs;
+    const list = det?.length ? det : Object.entries(r.jobs || {}).map(([id, state]) => ({ id, state }));
+    for (const j of list) rows.push({ service: s.service, ...j });
+  }
+  return rows.sort((a, b) => (JOB_ORDER[a.state] ?? 9) - (JOB_ORDER[b.state] ?? 9) || svcName(a.service).localeCompare(svcName(b.service)) || a.id.localeCompare(b.id));
+}
+function jobsTable(services) {
+  const rows = jobRows(services);
+  if (!rows.length) return el('p', 'quiet', 'Ingen jobber meldt ennå.');
+  const next = (j) => j.next_at ? when(j.next_at) : j.every_h ? `hver ${nf(j.every_h < 1 ? 2 : 0).format(j.every_h)} t` : '–';
+  return table([['Tjeneste'], ['Jobb'], ['Tilstand'], ['Sist kjørt'], ['Sist i orden'], ['Tid', 'num'], ['Antall', 'num'], ['Neste'], ['Feil']],
+    rows.map((j) => [{ text: svcName(j.service) }, { text: j.id }, { node: badge(JOB_STATE[j.state] || 'unknown', true) }, { text: j.last_at ? ago(j.last_at) : '–' },
+      { text: j.ok_at ? ago(j.ok_at) : '–' }, { text: j.ms == null ? '–' : j.ms >= 1000 ? `${nf(1).format(j.ms / 1000)} s` : msText(j.ms), cls: 'num' },
+      { text: j.n == null ? '–' : nf(0).format(j.n), cls: 'num' }, { text: next(j) }, { text: j.error || '' }]));
+}
+
+// ---- Samlet logg: revisjon og feil fra alle tjenestene ----
+
+const EVENT_TEXT = {
+  'token.create': 'Token laget', 'token.delete': 'Token slettet', 'access.grant': 'Tilgang gitt', 'access.revoke': 'Tilgang fjernet',
+  'access.import': 'Tilganger importert', 'user.club': 'Klubb endret for bruker', 'user.delete': 'Bruker slettet', 'user.reject': 'Forespørsel avvist',
+  'flight.delete': 'Tur slettet', 'link.delete': 'Appkobling fjernet', 'pilot.delete': 'Pilot slettet', 'pilot.share': 'Pilot delt',
+  'club.edit': 'Klubb endret', 'club.logo': 'Klubblogo endret', 'club.create': 'Klubb laget', 'club.leave': 'Klubb forlatt',
+};
+const BY = { owner: 'eieren', user: 'en bruker', system: 'systemet' };
+function eventText(e) {
+  if (EVENT_TEXT[e.action]) return EVENT_TEXT[e.action];
+  if (e.action.startsWith('job.')) return `Jobben ${e.action.slice(4)} feilet`;
+  if (e.action.startsWith('api.')) return `Feil i API-et (${e.action.slice(4)})`;
+  return e.action;
+}
+let logFilter = { service: '', kind: '' };
+function eventLog(services) {
+  const all = services.flatMap((s) => (s.report?.detail?.events || []).map((e) => ({ ...e, service: s.service })))
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
+  const box = el('div', 'log');
+  const bar = el('div', 'filters');
+  const pick = (label, key, options) => {
+    const l = el('label', null, label);
+    const sel = el('select');
+    for (const [v, t] of options) { const o = el('option', null, t); o.value = v; if (logFilter[key] === v) o.selected = true; sel.append(o); }
+    sel.addEventListener('change', () => { logFilter = { ...logFilter, [key]: sel.value }; box.replaceWith(eventLog(services)); });
+    l.append(sel);
+    return l;
+  };
+  bar.append(
+    pick('Tjeneste', 'service', [['', 'Alle'], ...[...new Set(all.map((e) => e.service))].map((s) => [s, svcName(s)])]),
+    pick('Type', 'kind', [['', 'Alle'], ['audit', 'Revisjon'], ['error', 'Feil']]),
+  );
+  box.append(bar);
+  const shown = all.filter((e) => (!logFilter.service || e.service === logFilter.service) && (!logFilter.kind || e.kind === logFilter.kind));
+  if (!shown.length) { box.append(el('p', 'quiet', 'Ingen hendelser siste 30 dager.')); return box; }
+  box.append(table([['Når'], ['Tjeneste'], ['Type'], ['Hva'], ['Hvem']],
+    shown.slice(0, 200).map((e) => [{ text: when(e.at) }, { text: svcName(e.service) }, { node: e.kind === 'error' ? badge('failed', true, 'Feil') : el('span', 'lvl lvl-unknown small', 'Revisjon') },
+      { text: eventText(e) }, { text: BY[e.by] || '–' }])));
+  return box;
+}
 const JOB_STATE = { ok: 'ok', failed: 'failed', late: 'late', never: 'never' };
 
 function table(head, rows) {
@@ -161,7 +326,7 @@ function serviceCard(s) {
   const card = el('article', `card lvl-${s.shown === 'ok' ? 'up' : s.shown}`);
   const head = el('div', 'card-head');
   const title = el('div', 'card-title');
-  title.append(el('h2', 'name', SERVICE_NAME[s.service] || s.service),
+  title.append(el('h2', 'name', svcName(s.service)),
     el('span', 'meta', s.received ? `Meldt ${ago(s.received)}${r?.version ? ` · versjon ${r.version}` : ''}` : 'Har aldri meldt'));
   head.append(title, badge(s.shown));
   card.append(head);
@@ -188,10 +353,9 @@ function serviceCard(s) {
     [{ text: 'Mål 28 d: ferske data' }, { text: share(slo.freshness), cls: 'num' }],
   ]));
 
-  const jobs = Object.entries(r.jobs || {}).sort(([x, xs], [y, ys]) => (xs === 'ok') - (ys === 'ok') || x.localeCompare(y));
-  if (jobs.length) {
-    card.append(table([['Jobb'], ['Tilstand']], jobs.map(([id, st]) => [{ text: id }, { node: badge(JOB_STATE[st] || 'unknown', true) }])));
-  }
+  const jobs = Object.values(r.jobs || {});
+  const badJobs = jobs.filter((x) => x !== 'ok').length;
+  card.append(el('p', 'quiet', `${jobs.length} jobber${badJobs ? `, ${badJobs} trenger tilsyn` : ', alle i orden'}. Se Jobber under.`));
   const errs = Object.entries(r.errors || {});
   const rows = errs.map(([id, st]) => [{ text: `Feilrate: ${id}` }, { node: badge(st === 'ok' ? 'ok' : st, true) }]);
   if (r.backup) rows.push([{ text: 'Sikkerhetskopi' }, { node: badge(r.backup.state || 'unknown', true, `${(LEVEL[r.backup.state] || LEVEL.unknown)[1]}${r.backup.age_h != null ? `, ${nf(0).format(r.backup.age_h)} t gammel` : ''}`) }]);
@@ -207,7 +371,15 @@ async function showAdvanced() {
     window.HnSso?.signedIn();
     $('#login').hidden = true;
     $('#logout').hidden = false;
-    $('#services').replaceChildren(...s.services.map(serviceCard));
+    // Tjenester som aldri har meldt (som en ny tjeneste før første rapport), vises bare som en linje
+    const live = s.services.filter((x) => x.report);
+    const waiting = s.services.filter((x) => !x.report).map((x) => svcName(x.service));
+    $('#services').replaceChildren(...live.map(serviceCard));
+    $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
+    $('#jobs').replaceChildren(jobsTable(live));
+    $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
+    $('#events').replaceChildren(eventLog(live));
+    $('#adv-parts').hidden = false;
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {
     // Uten innlogging svarer Access med en omdirigering (status 0 her) eller 403. Er man innlogget på en annen side på
@@ -216,6 +388,7 @@ async function showAdvanced() {
     if (denied) window.HnSso?.denied();
     else if ((e.status === 0 || e.status === 401) && window.HnSso?.tryAuto()) return;
     $('#services').replaceChildren();
+    $('#adv-parts').hidden = true;
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
     $('#login-denied').hidden = !new URLSearchParams(location.search).has('ingen-tilgang');

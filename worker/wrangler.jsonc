@@ -15,7 +15,8 @@
   "dev": { "ip": "127.0.0.1", "port": 4343, "local_protocol": "http", "host": "localhost" },
   "vars": {
     // Tjenestene som får sende rapporter (StatusIngest.report). Navnet må være likt «service» i rapporten.
-    "SERVICES": "flights,wx",
+    // airspace (luftromstjenesten) vises i Avansert, men ikke i den åpne oversikten
+    "SERVICES": "flights,wx,airspace",
     // Upptime i samme repo, som den åpne delen bygger på (src/upptime.js)
     "UPPTIME_REPO": "hofstadnet/status",
     // Reservesiden fra Upptime på GitHub Pages, som virker selv når Cloudflare ikke gjør det
