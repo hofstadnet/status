@@ -136,8 +136,18 @@ tallene på nytt.
   anslag. Hentes én gang i timen fra GraphQL Analytics og D1-listen med lesetokenet `CF_ANALYTICS_TOKEN` (tokenet
   `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
   Grensene står i `src/usage.js` (`PLAN`). Bare tall og navn på egne databaser, Workere og bøtter.
-- **Det som utløper:** `expiry.json` fra det offentlige repoet hofstadnet/operations, med dager igjen. Hentes én gang
-  i timen (`app_kv` `expiry`).
+- **Det som utløper** (fanen Avhengigheter): tokens, domenet og `security.txt`, med dager igjen, hvor de brukes og
+  hvordan de fornyes. Lista ligger i tabellen `expiry` i databasen (`src/expiry.js`), ikke i et åpent repo, og bare
+  eieren ser og endrer den. Første gang hentes den én gang fra `expiry.json` i hofstadnet/operations
+  (`app_kv` `expiry_seeded`). Etter det er tabellen fasit. Når noe er fornyet, settes ny dato her.
+  - Varsel på e-post kl. 07 UTC til eieren (`ALERT_TO`, ellers den første adressen i `OWNER_EMAIL`) fra `ALERT_FROM`
+    (varsel@ på domenet over `STATUS_HOSTNAME`, satt av publiseringen) med bindingen `EMAIL` (`send_email`, e-postruting
+    i sonen). Ett brev med alt som er innenfor varslingsgrensen, og samme punkt høyst én gang i uka til datoen er
+    endret. «Send testvarsel» i fanen sjekker at e-posten kommer fram.
+  - Kopi: D1 Time Travel (30 dager), og «Last ned lista» i fanen gir en JSON-fil. Lista er ikke med i noen kopi til
+    R2 ennå, fordi det krever nye rettigheter på tokenene til status. Det legges inn ved neste fornyelse av dem.
+  - Endringer tas bare imot fra siden selv (`Origin` må være statussiden), så en annen side ikke kan sende skjemaet
+    med innloggingen til eieren.
 
 ### API og MCP med token
 

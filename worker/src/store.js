@@ -31,6 +31,8 @@ export async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
     // Tokenene til API-et og MCP (src/tokenapi.js). Samme kolonner som i Været og Flylogg, så de kan samles senere.
     db.prepare('CREATE TABLE IF NOT EXISTS api_tokens (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, hash TEXT NOT NULL UNIQUE, hint TEXT, scope TEXT NOT NULL DEFAULT \'read\', created_at INTEGER, expires_at INTEGER, last_used INTEGER, calls INTEGER, calls_day TEXT)'),
+    // Det som utløper (src/expiry.js). Fasit for lista.
+    db.prepare('CREATE TABLE IF NOT EXISTS expiry (id TEXT PRIMARY KEY, name TEXT NOT NULL, used_by TEXT, renew TEXT, expires TEXT, notify_days INTEGER NOT NULL DEFAULT 45, note TEXT, updated INTEGER NOT NULL, notified INTEGER)'),
   ]);
   await addColumn(db, 'reports', 'version', 'TEXT');
   // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg

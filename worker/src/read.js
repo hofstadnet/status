@@ -10,6 +10,7 @@ import { forecast } from './forecast.js';
 import { reports, getKv, transitions, states } from './store.js';
 import { parseErrorQuery, errorDetail } from './errors.js';
 import { openSummary } from './open.js';
+import { listExpiry } from './expiry.js';
 
 export const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
 const ok = (body) => ({ status: 200, body });
@@ -24,12 +25,12 @@ export async function openStatus(env, now = Date.now()) {
 /** Alt i Avansert: tjenestene med rapport og årsak, egne sjekker, overganger, metning, kostnad og utløp. */
 export async function servicesData(env) {
   const [list, probes, usage, expiry, changes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
-    getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry'), transitions(env.STATUS_DB, services(env))]);
+    getKv(env.STATUS_DB, 'usage'), listExpiry(env.STATUS_DB), transitions(env.STATUS_DB, services(env))]);
   return ok({
     generated: new Date().toISOString(), services: list, probes, transitions: changes,
     usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
     cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
-    expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
+    expiry: { items: expiry, mail: !!(env.EMAIL && env.ALERT_FROM && (env.ALERT_TO || env.OWNER_EMAIL)) },
   });
 }
 

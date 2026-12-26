@@ -252,6 +252,12 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .trace-form input { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: 14px var(--mono); width: 22ch; }
 .trace-form .btn { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 14px; font: inherit; font-weight: 600; cursor: pointer; align-self: flex-end; }
 .trace-form .btn:hover { border-color: var(--link); }
+.expiry-form { margin-top: 10px; }
+.expiry-form label { flex-direction: column; align-items: flex-start; gap: 4px; }
+.expiry-form input { font-family: inherit; width: 18ch; }
+.expiry-form input[name="name"], .expiry-form input[name="used_by"], .expiry-form input[name="renew"], .expiry-form input[name="note"] { width: 34ch; max-width: 100%; }
+.expiry-form p { flex-basis: 100%; margin: 0; }
+.expiry-bar .btn, #expiry td .btn { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 
 /* Underfaner i Avansert: alltid synlige under toppfeltet, og kan rulles sidelengs på mobil */
 .tabs { position: sticky; top: 70px; z-index: 900; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
