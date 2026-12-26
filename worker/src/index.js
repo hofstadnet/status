@@ -52,9 +52,10 @@ async function handleApi(req, env, trace) {
   const url = new URL(req.url);
   const path = url.pathname;
   const user = await userFor(req, env);
-  // «Logg inn» går hit. Access logger inn, og Workeren sender tilbake til den avanserte delen. Bare faste adresser.
+  // «Logg inn» går hit. Access logger inn, og Workeren sender tilbake til den avanserte delen. Bare faste adresser, og
+  // relative («../» fra /api/login er forsiden), så det virker også når siden står under en sti (README.md, «Under en sti»).
   if (req.method === 'GET' && path === '/api/login') {
-    return new Response(null, { status: 302, headers: { Location: user ? '/#/avansert' : '/?ingen-tilgang#/avansert', 'Cache-Control': 'no-store' } });
+    return new Response(null, { status: 302, headers: { Location: user ? '../#/avansert' : '../?ingen-tilgang#/avansert', 'Cache-Control': 'no-store' } });
   }
   // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
