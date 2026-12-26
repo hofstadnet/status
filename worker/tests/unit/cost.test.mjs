@@ -33,7 +33,7 @@ test('anslag for måneden, fordelt på tjeneste, med planen trukket fra', () => 
   assert.equal(c.budget.over, true);
   assert.equal(c.estimate, true);
   // Hva om: dobbelt så mye gir mer enn dobbelt kostnad over planen
-  const s2 = c.scenarios.find((x) => x.factor === 2);
+  const s2 = c.scenarios.find((x) => x.factor === 2 && x.what === 'all');
   assert.ok(s2.total > c.projected);
   assert.ok(s2.over.includes('d1_rows_written'));
   assert.ok(w.headroom < 1);
@@ -62,4 +62,25 @@ test('skrevne rader deles i fast drift og engangsjobber', () => {
   assert.equal(c.steady_writes.rows, 31e6);
   assert.equal(c.steady_writes.cost, 0);
   assert.ok(c.steady_writes.one_off_rows > 0);
+});
+
+test('hva om skiller lagret og innkommende data, og regnes av fast drift i en hel måned', () => {
+  // 1 mill. rader per døgn i fast drift, en engangsjobb på 40 mill. i går, og 20 GB lagret i R2
+  const written = per(1e6); written[day(1)] = 40e6;
+  const usage = { at: now, d1: { wx: { bytes: 1e9, written, read: per(0) } }, workers: {}, r2: { b: { bytes: { [day(0)]: 20e9 } } }, r2ops: null, logs: {} };
+  const c = costs(usage, { now });
+  assert.equal(Math.round(c.steady_month.amounts.d1_rows_written), Math.round(1e6 * 30.4));
+  const now1 = c.scenarios.find((x) => x.what === 'now');
+  assert.equal(now1.increase, 0);
+  const stored2 = c.scenarios.find((x) => x.what === 'stored' && x.factor === 2);
+  const incoming2 = c.scenarios.find((x) => x.what === 'incoming' && x.factor === 2);
+  // Dobbelt så mye lagret: 20 GB mer i R2 = 0,30 USD. Dobbelt så mye inn: 60,8 mill. rader = 10,8 USD over planen.
+  assert.equal(stored2.increase, 0.3);
+  assert.equal(incoming2.increase, 10.8);
+  assert.deepEqual(c.nok.source, 'Norges Bank');
+});
+
+test('dager uten tall teller ikke som null i fast drift', () => {
+  const usage = { at: now, d1: { wx: { bytes: 0, written: { [day(1)]: 2e6, [day(2)]: 2e6 }, read: {} } }, workers: {}, r2: {}, r2ops: null, logs: {} };
+  assert.equal(costs(usage, { now }).steady_writes.rows, 2e6 * 31);
 });

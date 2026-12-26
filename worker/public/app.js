@@ -525,7 +525,9 @@ function usagePanel(u, missing) {
 // ---- Kostnad (FinOps) ----
 // Beregnet av listeprisene og bruken (src/cost.js), ikke fakturaen. Bare det som er over planen koster ekstra.
 
-const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD`);
+// Kronebeløpene bruker kursen fra kostnadstallene (Norges Bank, med dato), satt av costPanel
+let NOK = null;
+const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD${NOK ? ` (${nf(0).format(v * NOK.rate)} kr)` : ''}`);
 const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
 const amountText = (kind, v) => (kind === 'bytes' ? bytesText(v) : kind === 'ms' ? `${countText(v)} ms` : countText(v));
 
@@ -607,7 +609,8 @@ function forecastChart(f) {
   g.append(svg('path', { d: 'M' + pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.total).toFixed(1)}`).join('L'), class: 'mline c1' }));
   for (const h of f.horizons) {
     g.append(svg('circle', { cx: x(h.months), cy: y(h.total), r: 4, class: 'mdot c1' }));
-    g.append(svg('text', { x: Math.min(W - R - 2, x(h.months)), y: Math.max(T + 10, y(h.total) - 8), class: `tick${h.months === 36 ? ' end' : ''}` }, usd(h.total)));
+    // Tallene står ved 1 og 3 år, der det er plass; alle står i tabellen under
+    if (h.months >= 12) g.append(svg('text', { x: Math.min(W - R - 2, x(h.months)), y: Math.max(T + 10, y(h.total) - 8), class: `tick${h.months === 36 ? ' end' : ' mid'}` }, usd(h.total)));
   }
   g.append(svg('text', { x: L, y: 11, class: 'tick' }, `0 – ${usd(hi)}`));
   g.append(svg('text', { x: L, y: H - 5, class: 'tick' }, 'Nå'));
@@ -622,6 +625,7 @@ function costPanel(c, missing) {
   const w = el('div', 'cost');
   if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
   if (!c) { w.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return w; }
+  NOK = c.nok || null;
   const b = c.budget;
   const card = el('article', `card lvl-${b.over ? 'degraded' : 'up'}`);
   const dl = el('dl', 'figs');
@@ -661,12 +665,12 @@ function costPanel(c, missing) {
 
   w.append(el('h3', 'sub', 'Hva om bruken øker'));
   const label = (id) => c.items.find((x) => x.id === id)?.label || id;
-  w.append(table([['Bruk'], ['Per måned', 'num'], ['Grenser i planen som passeres']],
-    c.scenarios.map((s) => [{ text: s.factor === 1 ? 'Som nå' : `${s.factor} ganger` }, { text: usd(s.total), cls: 'num' }, { text: s.over.length ? s.over.map(label).join(', ') : 'Ingen' }])));
-  const near = c.items.filter((x) => x.headroom != null && x.headroom < 20).sort((a, x) => a.headroom - x.headroom);
-  if (near.length) {
-    w.append(el('p', 'quiet', `Når grensene nås: ${near.map((x) => `${x.label} ved ${x.headroom < 1 ? 'dagens bruk (alt passert)' : `${nf(1).format(x.headroom)} ganger dagens bruk`}`).join('. ')}.`));
-  }
+  const WHAT = { now: 'I dag, fast drift', stored: 'ganger så mye lagret', incoming: 'ganger så mye som kommer inn', all: 'ganger alt' };
+  const inc = (v) => (v > 0 ? `+${usd(v)}` : v < 0 ? usd(v) : '0');
+  w.append(table([['Hva om'], ['Hele måneden, med planen', 'num'], ['Økning fra i dag', 'num'], ['Grenser i planen som passeres', 'wide']],
+    c.scenarios.map((x) => [{ text: x.what === 'now' ? WHAT.now : `${x.factor} ${WHAT[x.what]}` }, { text: usd(x.total), cls: 'num' }, { text: x.what === 'now' ? '–' : inc(x.increase), cls: 'num' },
+      { text: x.over.length ? x.over.map(label).join(', ') : 'Ingen', cls: 'wide' }])));
+  w.append(el('p', 'quiet', `Regnet av en hel måned i fast drift: medianen per døgn de siste 14 dagene for det som kommer inn (kall og skrevne rader), og det som ligger lagret nå. Engangsjobber som henting bakover er ikke med. «Lagret» er data som ligger i D1 og R2, og det er billig. «Kommer inn» er nye målinger, turer og kall, som gir skrevne rader, og over planen koster de 1 USD per million.${NOK ? ` Kronebeløpene bruker ${NOK.source}s kurs ${nf(2).format(NOK.rate)} kr per USD fra ${NOK.date.split('-').reverse().join('.')}.` : ''}`));
   return w;
 }
 
