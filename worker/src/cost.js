@@ -24,7 +24,8 @@ export const PRICES = {
     d1_rows_read: { label: 'Leste rader i D1', included: 25e9, price: 0.001, unit: 1e6, kind: 'count' },
     d1_rows_written: { label: 'Skrevne rader i D1', included: 50e6, price: 1.00, unit: 1e6, kind: 'count' },
     d1_storage: { label: 'Lagring i D1', included: 5e9, price: 0.75, unit: 1e9, kind: 'bytes', stock: true },
-    r2_storage: { label: 'Lagring i R2 (standard)', included: 10e9, price: 0.0185, unit: 1e9, kind: 'bytes', stock: true },
+    // 0,015 USD for eksisterende abonnement til 15.3.2027, så 0,0185 (priceFrom)
+    r2_storage: { label: 'Lagring i R2 (standard)', included: 10e9, price: 0.015, unit: 1e9, kind: 'bytes', stock: true, priceFrom: { date: '2027-03-15', price: 0.0185 } },
     r2_class_a: { label: 'R2 klasse A (skriving, lister)', included: 1e6, price: 4.50, unit: 1e6, kind: 'count' },
     r2_class_b: { label: 'R2 klasse B (lesing)', included: 10e6, price: 0.36, unit: 1e6, kind: 'count' },
     logs_ingest: { label: 'Logger (Workers Observability)', included: 50e9, price: 0.25, unit: 1e9, kind: 'bytes' },
@@ -52,10 +53,16 @@ export function serviceOf(name) {
   return 'other';
 }
 
-/** Kostnaden for én mengde i en måned: bare det som er over det planen har med. */
-export function costOf(id, amount) {
+/** Prisen for en type på en dato (noen priser endres fra en kjent dato). */
+export function priceOf(id, now = Date.now()) {
   const p = PRICES.items[id];
-  return round2((Math.max(0, num(amount) - p.included) / p.unit) * p.price);
+  return p.priceFrom && dayOf(now) >= p.priceFrom.date ? p.priceFrom.price : p.price;
+}
+
+/** Kostnaden for én mengde i en måned: bare det som er over det planen har med. */
+export function costOf(id, amount, now = Date.now()) {
+  const p = PRICES.items[id];
+  return round2((Math.max(0, num(amount) - p.included) / p.unit) * priceOf(id, now));
 }
 
 /** Dager i kalendermåneden fram til i dag, og hvor mange som er igjen. */
@@ -122,7 +129,7 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const a = amounts(usage, now);
   const items = Object.entries(PRICES.items).map(([id, p]) => {
     const x = a[id];
-    const used = costOf(id, x.used), projected = costOf(id, x.projected);
+    const used = costOf(id, x.used, now), projected = costOf(id, x.projected, now);
     // Hvor mange ganger dagens anslag før grensen i planen nås
     const headroom = x.projected > 0 ? p.included / x.projected : null;
     return {
@@ -136,14 +143,22 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const usageCost = round2(items.reduce((t, x) => t + x.cost_projected, 0));
   const usedCost = round2(items.reduce((t, x) => t + x.cost_used, 0));
   const scenarios = SCENARIOS.map((k) => {
-    const total = round2(PRICES.base + items.reduce((t, x) => t + costOf(x.id, x.projected_amount * k), 0));
+    const total = round2(PRICES.base + items.reduce((t, x) => t + costOf(x.id, x.projected_amount * k, now), 0));
     return { factor: k, total, over: items.filter((x) => x.projected_amount * k > x.included).map((x) => x.id) };
   });
   const total = round2(PRICES.base + usageCost);
+  // Skrevne rader i fast drift (medianen per database de siste 14 dagene, for en hel måned) og engangsjobber (resten,
+  // som henting bakover). Det er den faste delen som avgjør kostnaden på sikt.
+  const len = month(now).length;
+  const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
+  const med = (l) => { const x = [...l].sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
+  const steadyRows = Object.values(usage.d1 || {}).reduce((t, d) => t + med(last14.map((k) => num(d.written?.[k]))) * len, 0);
+  const wrote = a.d1_rows_written.projected;
+  const steady = { rows: Math.round(steadyRows), cost: costOf('d1_rows_written', steadyRows, now), one_off_rows: Math.round(Math.max(0, wrote - steadyRows)), share: PRICES.items.d1_rows_written.included ? steadyRows / PRICES.items.d1_rows_written.included : null };
   const b = Number.isFinite(budget) && budget > 0 ? budget : null;
   return {
     at: new Date(usage.at || now).toISOString(), estimate: true, currency: PRICES.currency, prices_fetched: PRICES.fetched, plan: PRICES.plan,
-    base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios,
+    base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
     logs_missing: !usage.logs,
     budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null },
   };

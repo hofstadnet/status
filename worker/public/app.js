@@ -547,6 +547,15 @@ function costPanel(c, missing) {
     c.items.map((x) => [{ text: x.label }, { text: amountText(x.kind, x.projected_amount), cls: 'num' }, { text: amountText(x.kind, x.included), cls: 'num wide' },
       { node: badge(shareLevel(x.share), true, pct(x.share == null ? null : x.share * 100, 0)) }, { text: usd(x.cost_projected), cls: 'num' }])));
   if (c.logs_missing) w.append(el('p', 'quiet', 'Loggene mangler i tallene (Workers Observability svarte ikke).'));
+  const sw = c.steady_writes;
+  if (sw) {
+    w.append(el('h3', 'sub', 'Skrevne rader: fast drift og engangsjobber'));
+    w.append(table([['Del'], ['Per måned', 'num'], ['Kostnad alene', 'num']], [
+      [{ text: 'Fast drift (medianen per døgn siste 14 dager)' }, { text: `${countText(sw.rows)} (${pct(sw.share == null ? null : sw.share * 100, 0)} av planen)`, cls: 'num' }, { text: usd(sw.cost), cls: 'num' }],
+      [{ text: 'Engangsjobber denne måneden (resten)' }, { text: countText(sw.one_off_rows), cls: 'num' }, { text: '–', cls: 'num' }],
+    ]));
+    w.append(el('p', 'quiet', 'Engangsjobber som henting bakover går over av seg selv. Den faste delen avgjør hva det koster på sikt.'));
+  }
 
   w.append(el('h3', 'sub', 'Per tjeneste'));
   const svc = Object.entries(c.by_service).sort((a, x) => x[1] - a[1]);

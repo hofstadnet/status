@@ -47,3 +47,19 @@ test('uten bruk er kostnaden planen alene, og budsjettet er ikke passert', () =>
   assert.equal(costs(null), null);
   assert.equal(amounts({}, now).d1_rows_read.used, 0);
 });
+
+test('R2-prisen endres 15.3.2027', async () => {
+  const { priceOf } = await import('../../src/cost.js');
+  assert.equal(priceOf('r2_storage', Date.parse('2027-03-14T12:00:00Z')), 0.015);
+  assert.equal(priceOf('r2_storage', Date.parse('2027-03-15T00:00:00Z')), 0.0185);
+  assert.equal(costOf('r2_storage', 20e9, Date.parse('2026-12-26T00:00:00Z')), 0.15);
+});
+
+test('skrevne rader deles i fast drift og engangsjobber', () => {
+  const written = per(1e6);
+  written[day(1)] = 5e6; written[day(2)] = 5e6; // engangsjobb
+  const c = costs({ at: now, d1: { wx: { bytes: 0, written, read: {} } }, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: {} }, { now });
+  assert.equal(c.steady_writes.rows, 31e6);
+  assert.equal(c.steady_writes.cost, 0);
+  assert.ok(c.steady_writes.one_off_rows > 0);
+});
