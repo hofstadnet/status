@@ -37,7 +37,14 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
   lagres per time (8 dager) og per døgn (400 dager) i D1. Upptime-tallene vises i tipset på hver adresse. Har den
   egne sjekken stoppet i 15 minutter, brukes tallene fra Upptime og siden sier fra. Sidene er Workers på egne domener
   eller Pages i samme sone, og kan hentes med `fetch` herfra (det kan ikke Workers på ruter).
-- **Stillhet er feil:** uten rapport på 15 minutter vises tjenesten som «stille».
+- **Stillhet er feil:** hver tjeneste har en fast takt hos mottakeren (`REPORT_EVERY_MS` i `src/contract.js`). De som
+  melder hvert 5. minutt, er «stille» etter 15 minutter uten rapport. Luftrom melder én gang i timen og er stille etter
+  75 minutter. Samme grense brukes i visningen og i andelen «i orden».
+- **Ukjent når ingen sjekk er fersk:** har både Workerens egen sjekk og Upptime stoppet, er nivået «ukjent», med siste
+  kjente status ved siden av. Oversikten viser hver for seg om adressene svarer og om tjenesten selv melder at den
+  virker, og sier fra når sjekken herfra og sjekken utenfra er uenige.
+- **API-tallene** i `api_24h` er i dag og i går etter UTC-døgn (24–48 timer), og står slik i Avansert. Mangler et tall,
+  står det «ikke målt».
 - **Uavhengig sjekk:** Upptime fortsetter på GitHub Pages som reserveside og sjekk utenfra, fordi en side på
   Cloudflare ikke kan melde at Cloudflare er nede. Den nye siden lenker dit.
 

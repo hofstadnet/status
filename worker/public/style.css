@@ -200,10 +200,13 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
   .round { width: 32px; height: 32px; margin: 0 1px; }
   .mode { margin-left: 4px; }
 }
-@media (max-width: 350px) { .brand .svc { display: none; } }
-/* Bare her: «Oversikt» og «Avansert» er lengre enn lenkene i wx, så oppdater-knappen skjules på smal skjerm (siden
-   oppdateres av seg selv hvert minutt) */
-@media (max-width: 420px) { #refresh { display: none; } .nav > a { padding: 0 8px; } }
+/* Toppfeltet skjuler ting etter sin egen bredde (container query), ikke skjermens: et synlig rullefelt tar 15 px, og da
+   ble temabryteren kuttet på 360 px. Først oppdater-knappen (siden oppdateres av seg selv hvert minutt), så navnet ved
+   logoen (lenken har det som aria-label). */
+.top { container: top / inline-size; }
+@container top (max-width: 400px) { #refresh { display: none; } .nav > a { padding: 0 8px; } }
+@container top (max-width: 380px) { .brand .svc { display: none; } }
+@container top (max-width: 300px) { .nav > a { padding: 0 5px; font-size: 14px; } .mode { margin-left: 2px; } }
 
 /* Avansert: grafer, jobber og logg. Én serie per graf (ingen tegnforklaring), verdiene i tittelen på hver søyle og
    hvert punkt (hover og skjermleser), og feil i statusfargen. */

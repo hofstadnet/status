@@ -77,3 +77,37 @@ test('leser siste kjøring fra svaret til GitHub', () => {
   assert.equal(lastRunFrom({ workflow_runs: [] }), null);
   assert.equal(lastRunFrom(null), null);
 });
+
+test('luftrom som melder én gang i timen, er i orden hele døgnet, og stille først når en rapport uteblir', async () => {
+  const { shownState, silentAfter } = await import('../../src/contract.js');
+  const h = 3600 * 1000;
+  const rows = Array.from({ length: 25 }, (_, i) => ({ received: i * h, state: 'ok' }));
+  assert.equal(okShare(rows, 0, 24 * h, silentAfter('airspace')), 1);
+  // Uten rapporten kl. 12 er tjenesten stille fra 12:15 til 13:00
+  const gap = rows.filter((r) => r.received !== 12 * h);
+  assert.equal(okShare(gap, 0, 24 * h, silentAfter('airspace')), Math.round(((24 * 60 - 45) / (24 * 60)) * 1e4) / 1e4);
+  assert.equal(shownState(1, 'ok', 50 * 60 * 1000, 'airspace'), 'ok');
+  assert.equal(shownState(1, 'ok', 76 * 60 * 1000, 'airspace'), 'silent');
+  // De som melder hvert 5. minutt, beholder den strenge grensen
+  assert.equal(shownState(1, 'ok', 16 * 60 * 1000, 'wx'), 'silent');
+});
+
+test('uten ferske sjekker fra noen kilde er statusen ukjent, med siste kjente status ved siden av', () => {
+  const now = Date.parse('2026-12-25T20:00:00Z');
+  const old = { at: now - 60000, value: { groups: groupSites(summary), incidents: [], last_run: '2026-12-25T02:48:00Z' } };
+  const s = openSummary(old, { flights: 'ok', wx: 'ok' }, { now, probes: { at: now - 3600 * 1000, value: { checks: {} } } });
+  assert.equal(s.overall, 'unknown');
+  assert.equal(s.last_known, 'up');
+  assert.ok(s.groups.every((g) => g.level === 'unknown' && g.reach === 'unknown'));
+  assert.equal(s.groups.find((g) => g.id === 'hofstad').last_known, 'up');
+});
+
+test('avvik mellom sjekken herfra og sjekken utenfra synes', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const upptime = { at: now - 60000, value: { groups: groupSites(summary), incidents: [], last_run: '2026-12-25T11:00:00Z' } };
+  const probes = { at: now - 60000, value: { checks: { 'hofstad-net': { status: 'down', uptime: {}, time_ms: {}, since: null, checked: null } } } };
+  const s = openSummary(upptime, { flights: 'ok', wx: 'ok' }, { now, probes });
+  assert.equal(s.groups.find((g) => g.id === 'hofstad').disagree, true);
+  assert.equal(s.groups.find((g) => g.id === 'flights').disagree, false);
+  assert.equal(s.last_known, null);
+});

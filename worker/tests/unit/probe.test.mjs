@@ -11,6 +11,16 @@ test('adressene er de samme som i .upptimerc.yml, uten statussiden selv', () => 
   assert.equal(new Set(TARGETS.map((t) => t.slug)).size, TARGETS.length);
 });
 
+test('lenkene i menyen på reservesiden virker under baseUrl', () => {
+  const yml = readFileSync(new URL('../../../.upptimerc.yml', import.meta.url), 'utf8');
+  const base = yml.match(/^\s+baseUrl: (\S+)/m)[1];
+  const hrefs = [...yml.matchAll(/^\s+href: (\S+)/gm)].map((m) => m[1]);
+  assert.ok(hrefs.length > 0);
+  // En lenke som starter med / går til roten av GitHub Pages (404), ikke til reservesiden
+  for (const h of hrefs) assert.ok(!h.startsWith('/') || h.startsWith(`${base}/`), h);
+  assert.ok(hrefs.includes(`https://hofstadnet.github.io${base}/`));
+});
+
 const res = (status, body = '') => new Response(body, { status });
 
 test('probeOne: 2xx er i orden, 5xx og nettverksfeil er feil', async () => {
