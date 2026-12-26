@@ -109,6 +109,11 @@ tallene på nytt.
 
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste.
 - **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først.
+- **Dashbordet (Målinger):** velg måletall, serie og tidsrom (døgn, uke, måned, 90 dager). Valget står i adressen
+  (`#/avansert/malinger?m=…&e=…&r=7d`). Katalogen kommer fra `/api/v1/metrics` og punktene fra `/api/v1/series`
+  (`src/series.js`), adskilt fra visningen. Hvert tallfelt i en `*_days`-liste i `detail` blir et måletall av seg selv,
+  og en ny tjeneste blir en ny serie. Navnene følger OpenTelemetry der det finnes et. Timer brukes for høyst 8 dager,
+  ellers døgn. Høyst åtte serier i grafen (fast fargerekkefølge), resten og alle tallene i tabellen.
 - **Grafer:** svartid per time for hver adresse siste 7 dager (den egne sjekken, `probe_hour`), og per tjeneste kall,
   feil, snittid og databasestørrelse per dag siste 30 dager, med tabell per del av API-et.
 - **Logg:** revisjon og feil fra alle tjenestene siste 30 dager, med filter på tjeneste og type. Bare handlingen og om
