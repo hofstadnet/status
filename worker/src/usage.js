@@ -36,7 +36,7 @@ async function graphql(token, query, variables, fetcher) {
   });
   if (!r.ok) throw new Error(`graphql ${r.status}`);
   const j = await r.json();
-  if (j.errors?.length) throw new Error('graphql feil');
+  if (j.errors?.length) throw new Error(`graphql: ${String(j.errors[0]?.message || '').slice(0, 120)}`);
   return j.data?.viewer?.accounts?.[0] || {};
 }
 
@@ -47,11 +47,12 @@ const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accou
   ops: r2OperationsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests}dimensions{date actionType}}
 }}}`;
 
-/** Henter bruken de siste 40 dagene, gruppert per dag. Kaster når Cloudflare ikke svarer. */
+/** Henter bruken de siste 30 dagene, gruppert per dag (Analytics gir høyst 32 dager per spørring). Kaster når Cloudflare
+ * ikke svarer. */
 export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}) {
   const token = env.CF_ANALYTICS_TOKEN, account = env.CF_ACCOUNT_ID;
   if (!token || !account) return null;
-  const from = dayOf(now - 40 * DAY), to = dayOf(now);
+  const from = dayOf(now - 30 * DAY), to = dayOf(now);
   const [a, list] = await Promise.all([
     graphql(token, QUERY, { a: account, s: from, e: to }, fetcher),
     fetcher(`${API}/accounts/${account}/d1/database?per_page=100`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null),

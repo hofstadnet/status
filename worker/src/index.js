@@ -105,7 +105,7 @@ export default {
         try {
           const u = await fetchUsage(env);
           if (u) await putKv(env.STATUS_DB, 'usage', u);
-        } catch (e) { console.log(JSON.stringify({ msg: 'bruk', ok: false, error: e?.name || 'Error' })); }
+        } catch (e) { console.log(JSON.stringify({ msg: 'bruk', ok: false, error: String(e?.message || e?.name).slice(0, 160) })); }
         try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { console.log(JSON.stringify({ msg: 'utløp', ok: false, error: e?.name || 'Error' })); }
       }
       if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }

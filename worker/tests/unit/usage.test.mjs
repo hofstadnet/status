@@ -84,3 +84,13 @@ test('expiryItems gir dager igjen, sortert, og tåler rare felt', () => {
   assert.equal(items[0].notify_days, 45);
   assert.deepEqual(expiryItems(null), []);
 });
+
+test('fetchUsage spør om høyst 31 dager, som Analytics tillater', async () => {
+  let vars;
+  const fetcher = async (url, opt) => {
+    if (url.endsWith('/graphql')) { vars = JSON.parse(opt.body).variables; return new Response(JSON.stringify({ data: { viewer: { accounts: [{}] } } })); }
+    return new Response(JSON.stringify({ result: [] }));
+  };
+  await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'a' }, { now, fetcher });
+  assert.ok((Date.parse(vars.e) - Date.parse(vars.s)) / DAY <= 31);
+});
