@@ -733,7 +733,15 @@ function expiryPanel(x) {
   const test = el('button', 'btn small', 'Send testvarsel'); test.type = 'button';
   const out = el('span', 'quiet');
   test.addEventListener('click', async () => { test.disabled = true; try { const r = await sendJson('/api/v1/expiry/test', 'POST'); out.textContent = r.test ? ' Sendt. Se e-posten.' : ` Ikke sendt: ${r.skipped}.`; } catch (e) { out.textContent = ` Fikk ikke sendt. ${e.message}${codeText(e)}`; } test.disabled = false; });
-  const bar = el('p', 'expiry-bar'); bar.append(add, ' ', test, out);
+  // Lasten ned lista som fil, som egen kopi (sikkerhetskopien til R2 kommer ved neste fornyelse av tokenene)
+  const dl = el('button', 'btn small', 'Last ned lista'); dl.type = 'button';
+  dl.addEventListener('click', () => {
+    const keep = items.map(({ id, name, used_by, renew, expires, notify_days, note }) => ({ id, name, used_by, renew, expires, notify_days, note }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ exported: new Date().toISOString(), items: keep }, null, 2) + '\n'], { type: 'application/json' }));
+    const a = el('a'); a.href = url; a.download = `utlop-${new Date().toISOString().slice(0, 10)}.json`; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  const bar = el('p', 'expiry-bar'); bar.append(add, ' ', test, ' ', dl, out);
   w.append(bar, edit);
   w.append(el('p', 'quiet', `Lista ligger bare her, bak innloggingen. ${x?.mail ? 'Du får én e-post om dagen når noe er innenfor grensen, og samme punkt høyst én gang i uka til datoen er endret.' : 'E-postvarsel er ikke satt opp i denne publiseringen.'} Når noe er fornyet, setter du ny dato.`));
   return w;

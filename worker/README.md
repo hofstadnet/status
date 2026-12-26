@@ -143,6 +143,8 @@ tallene på nytt.
     (varsel@ på domenet over `STATUS_HOSTNAME`, satt av publiseringen) med bindingen `EMAIL` (`send_email`, e-postruting
     i sonen). Ett brev med alt som er innenfor varslingsgrensen, og samme punkt høyst én gang i uka til datoen er
     endret. «Send testvarsel» i fanen sjekker at e-posten kommer fram.
+  - Kopi: D1 Time Travel (30 dager), og «Last ned lista» i fanen gir en JSON-fil. Lista er ikke med i noen kopi til
+    R2 ennå, fordi det krever nye rettigheter på tokenene til status. Det legges inn ved neste fornyelse av dem.
   - Endringer tas bare imot fra siden selv (`Origin` må være statussiden), så en annen side ikke kan sende skjemaet
     med innloggingen til eieren.
 
