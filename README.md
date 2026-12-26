@@ -57,7 +57,7 @@ Upptimes mal er **ikke** brukt direkte. Workflowene i `.github/workflows/` er sk
 | `summary.yml`              | daglig                          | `README.md` (bare formatering: README-en har ikke Upptimes oversikt) |
 | `site.yml`                 | daglig, og når oppsettet endres | Bygger reservesiden og publiserer den til branchen `gh-pages`        |
 | `security.yml`             | PR-er                           | `dependency-review` og `workflow-security` (zizmor)                  |
-| `code-scanning.yml`        | PR-er, `main` og ukentlig       | CodeQL for workflowene                                               |
+| `code-scanning.yml`        | PR-er, `main` og ukentlig       | CodeQL for workflowene og JavaScript (Workeren og siden)             |
 | `scorecard.yml`            | ukentlig                        | OpenSSF Scorecard                                                    |
 | `dependabot-automerge.yml` | PR-er fra Dependabot            | Slår på automatisk merge for patch og minor av Actions               |
 | `worker.yml`               | PR-er og `main` i `worker/`     | Tester og publiserer den nye statussiden (`worker/`)                 |
