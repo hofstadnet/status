@@ -21,7 +21,8 @@ import { fetchUsage, saturation } from './usage.js';
 import { costs } from './cost.js';
 import { forecast, appendHist } from './forecast.js';
 import { fetchExpiry } from './expiry.js';
-import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
+import { saveReport, reports, states, trimLog, getKv, putKv, ensureSchema, transitions } from './store.js';
+import { parseErrorQuery, errorDetail } from './errors.js';
 
 const services = (env) => String(env.SERVICES || 'flights,wx').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -59,14 +60,21 @@ async function handleApi(req, env, trace) {
     try { return json(await lookupTrace(env, m[1])); } catch (e) { logError('hofstadnet.trace.lookup', e, traceFields(trace)); return json({ error: 'Fikk ikke søkt i loggene', trace_id: trace.trace_id, code: shortId(trace.trace_id) }, 502); }
   }
   if (path === '/api/v1/services') {
-    const [list, probes, usage, expiry] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
-      getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry')]);
+    const [list, probes, usage, expiry, changes] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
+      getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'expiry'), transitions(env.STATUS_DB, services(env))]);
     return json({
-      generated: new Date().toISOString(), services: list, probes,
+      generated: new Date().toISOString(), services: list, probes, transitions: changes,
       usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
       cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
       expiry: expiry?.value ? { at: new Date(expiry.value.at).toISOString(), items: expiry.value.items } : null,
     });
+  }
+  // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
+  if (path === '/api/v1/errors') {
+    const q = parseErrorQuery(url.searchParams);
+    if (q.error || !services(env).includes(q.service)) return json({ error: q.error || 'Ukjent tjeneste' }, 400);
+    const [list] = await Promise.all([reports(env.STATUS_DB, [q.service])]);
+    try { return json(await errorDetail(env, q, list[0]?.report)); } catch (e) { logError('hofstadnet.errors.lookup', e, traceFields(trace)); return json({ error: 'Fikk ikke søkt i loggene', code: shortId(trace.trace_id) }, 502); }
   }
   // Vekstprognosen for kostnaden. extra: egen vekst i prosent per år (for eksempel flere stasjoner eller brukere).
   if (path === '/api/v1/forecast') {

@@ -765,9 +765,105 @@ function eventText(e) {
   if (e.action.startsWith('api.')) return `Feil i API-et (${e.action.slice(4)})`;
   return e.action;
 }
+// ---- Detaljer om en feil (/api/v1/errors): fra loggene og rapporten, aldri hvem ----
+function detailButton(service, action) {
+  const b = el('button', 'btn small copy', 'Detaljer');
+  b.type = 'button';
+  b.setAttribute('aria-label', `Vis detaljer om ${action}`);
+  b.addEventListener('click', () => showErrorDetail(service, action));
+  return b;
+}
+async function showErrorDetail(service, action) {
+  location.hash = '#/avansert/logg';
+  const box = $('#err-detail');
+  box.hidden = false;
+  box.replaceChildren(el('h2', null, `${svcName(service)}: ${eventText({ action })}`), el('p', 'quiet', 'Søker i loggene …'));
+  box.scrollIntoView({ block: 'start' });
+  try {
+    const d = await getJson(`/api/v1/errors?service=${encodeURIComponent(service)}&action=${encodeURIComponent(action)}`);
+    box.replaceChildren(...errorDetailView(d, service, action));
+  } catch (e) { box.replaceChildren(el('h2', null, eventText({ action })), el('p', 'quiet', `Fikk ikke hentet detaljene.${codeText(e)}`)); }
+}
+function errorDetailView(d, service, action) {
+  const parts = [];
+  const head = el('div', 'card-head');
+  head.append(el('h2', null, `${svcName(service)}: ${eventText({ action })}`));
+  const close = el('button', 'btn small copy', 'Lukk'); close.type = 'button';
+  close.addEventListener('click', () => { $('#err-detail').hidden = true; });
+  head.append(close);
+  parts.push(head);
+  const L = d.logs || {};
+  const rep = d.report || {};
+  const summary = [];
+  if (rep.area) {
+    const a = rep.area;
+    summary.push(`Siste 7 dager: ${nf(0).format(a.errors)} av ${nf(0).format(a.requests)} kall feilet (${pct(a.requests ? a.errors / a.requests * 100 : null, 1)}). ${nf(0).format(a.slow)} var trege, snitt ${nf(0).format(a.avg_ms ?? 0)} ms, lengste ${nf(0).format(a.max_ms ?? 0)} ms.`);
+  }
+  if (rep.job) summary.push(`Jobben: ${rep.job.state}, sist kjørt ${when(rep.job.last_at)}, sist i orden ${when(rep.job.ok_at)}${rep.job.error ? `. Feil: ${rep.job.error}` : ''}.`);
+  if (!L.error) summary.push(L.count ? `I loggene siste 7 dager: ${nf(0).format(L.count)} feil${L.count >= d.log_limit ? ' eller flere' : ''}, første ${when(L.first)}, siste ${when(L.last)}.` : 'Ingen feil i loggene siste 7 dager.');
+  else summary.push(L.error);
+  const p = el('p', null, summary.join(' '));
+  parts.push(p);
+  const copyText = [`Tjeneste: ${svcName(service)}`, `Hendelse: ${action}`, ...summary,
+    ...(L.types?.length ? [`Feiltyper: ${L.types.map((t) => `${t.what} (${t.n})`).join(', ')}`] : []),
+    ...(L.places?.length ? [`Sted i koden: ${L.places.map((t) => `${t.what} (${t.n})`).join(', ')}`] : []),
+    ...(L.versions?.length ? [`Versjoner: ${L.versions.map((v) => `${v.version} (${v.n}, ${when(v.first)}–${when(v.last)})`).join(', ')}`] : []),
+    ...(L.recent?.length ? [`Siste feilkoder: ${L.recent.map((x) => x.code).filter(Boolean).join(', ')}`] : [])].join('\n');
+  const cp = el('div', 'row-actions'); cp.append(copyButton(copyText, 'Kopier detaljene')); parts.push(cp);
+  if (!L.error && L.hours) parts.push(hourBars(L.hours));
+  if (rep.days?.length) {
+    parts.push(el('h3', 'sub', 'Kall og feil per døgn i hele API-et'));
+    parts.push(table([['Døgn'], ['Kall', 'num'], ['Feil', 'num'], ['Andel feil', 'num']], rep.days.slice(-10).reverse().map((x) => [{ text: shortDay(x.day) }, { text: nf(0).format(x.requests), cls: 'num' }, { text: nf(0).format(x.errors), cls: 'num' }, { text: pct(x.requests ? x.errors / x.requests * 100 : null, 1), cls: 'num' }])));
+  }
+  const list = (title, l) => { if (l?.length) { parts.push(el('h3', 'sub', title)); parts.push(table([[''], ['Antall', 'num']], l.map((x) => [{ text: x.what }, { text: nf(0).format(x.n), cls: 'num' }]))); } };
+  list('Feiltype', L.types);
+  list('Sted i koden', L.places);
+  list('Svarkode', L.statuses);
+  if (L.versions?.length) {
+    parts.push(el('h3', 'sub', 'Versjon som kjørte'));
+    parts.push(table([['Versjon'], ['Feil', 'num'], ['Første'], ['Siste']], L.versions.map((v) => [{ text: v.version }, { text: nf(0).format(v.n), cls: 'num' }, { text: when(v.first) }, { text: when(v.last) }])));
+  }
+  if (L.recent?.length) {
+    parts.push(el('h3', 'sub', 'Siste feilkoder'));
+    parts.push(table([['Tid'], ['Feilkode'], ['Feiltype'], ['Sted i koden'], ['Versjon'], ['', 'num']], L.recent.map((x) => {
+      const a = el('a', null, x.code || '–');
+      if (x.code) { a.href = '#/avansert/logg'; a.addEventListener('click', (ev) => { ev.preventDefault(); const i = $('.trace-form input'); i.value = x.code; $('.trace-form').requestSubmit(); i.scrollIntoView({ block: 'center' }); }); }
+      return [{ text: when(x.at) }, { node: a }, { text: x.type || '' }, { text: x.place || '' }, { text: x.version || '' },
+        { node: copyButton([`Feilkode: ${x.code}`, `Tid: ${when(x.at)}`, `Tjeneste: ${svcName(service)}`, `Hendelse: ${action}`, `Feiltype: ${x.type || ''}`, `Sted i koden: ${x.place || ''}`, `Versjon: ${x.version || ''}`].join('\n'), 'Kopier linjen'), cls: 'num' }];
+    })));
+  }
+  parts.push(el('p', 'quiet', 'Fra loggene til tjenesten og rapporten den sender. Bare tid, feiltype, sted i koden, versjon og feilkode, aldri hvem eller hva som ble sendt. Trykk på en feilkode for å slå den opp.'));
+  return parts;
+}
+function hourBars(hours) {
+  const fig = el('figure', 'chart');
+  fig.append(el('figcaption', null, 'Feil per time siste døgn'));
+  const W = 640, H = 120, T = 14, B = 18, max = Math.max(1, ...hours.map((h) => h.errors)), bw = W / hours.length;
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Feil per time siste døgn, høyst ${max} i en time.` });
+  hours.forEach((h, i) => {
+    const hh = (H - T - B) * (h.errors / max);
+    if (h.errors) g.append(svg('rect', { x: i * bw + 1, y: H - B - hh, width: bw - 2, height: Math.max(1, hh), rx: 2, class: 'bar-err' }));
+  });
+  g.append(svg('line', { x1: 0, x2: W, y1: H - B, y2: H - B, class: 'axis' }));
+  g.append(svg('text', { x: 0, y: 10, class: 'tick' }, `0 – ${max}`));
+  g.append(svg('text', { x: 0, y: H - 4, class: 'tick' }, shortHour(hours[0].at)));
+  g.append(svg('text', { x: W, y: H - 4, class: 'tick end' }, shortHour(hours.at(-1).at)));
+  fig.append(g);
+  return fig;
+}
+
 let logFilter = { service: '', kind: '' };
-function eventLog(services) {
-  const all = services.flatMap((s) => (s.report?.detail?.events || []).map((e) => ({ ...e, service: s.service })))
+const STATE_TEXT = { ok: 'I orden', degraded: 'Problem', down: 'Nede', silent: 'Stille' };
+function eventLog(services, changes = []) {
+  const areaOf = (s, name) => (s.report?.detail?.areas_7d || []).find((a) => a.area === name);
+  const jobOf = (s, id) => (s.report?.detail?.jobs || []).find((j) => j.id === id);
+  const all = [...services.flatMap((s) => (s.report?.detail?.events || []).map((e) => {
+    let more = '';
+    if (e.action.startsWith('api.')) { const a = areaOf(s, e.action.slice(4)); if (a) more = `: ${nf(0).format(a.errors)} av ${nf(0).format(a.requests)} kall feilet siste 7 dager`; }
+    if (e.action.startsWith('job.')) { const j = jobOf(s, e.action.slice(4)); if (j?.error) more = `: ${j.error}`; }
+    return { ...e, service: s.service, more };
+  })), ...changes.map((c) => ({ at: c.at, kind: 'state', action: `state.${c.to}`, by: 'system', service: c.service,
+    text: c.to === 'ok' ? `I orden igjen etter ${(STATE_TEXT[c.from] || c.from).toLowerCase()}${c.reason ? ` (${c.reason})` : ''}` : `${STATE_TEXT[c.to] || c.to}${c.reason ? `: ${c.reason}` : ''}`, to: c.to }))]
     .sort((a, b) => (a.at < b.at ? 1 : -1));
   const box = el('div', 'log');
   const bar = el('div', 'filters');
@@ -775,23 +871,29 @@ function eventLog(services) {
     const l = el('label', null, label);
     const sel = el('select');
     for (const [v, t] of options) { const o = el('option', null, t); o.value = v; if (logFilter[key] === v) o.selected = true; sel.append(o); }
-    sel.addEventListener('change', () => { logFilter = { ...logFilter, [key]: sel.value }; box.replaceWith(eventLog(services)); });
+    sel.addEventListener('change', () => { logFilter = { ...logFilter, [key]: sel.value }; box.replaceWith(eventLog(services, changes)); });
     l.append(sel);
     return l;
   };
   bar.append(
     pick('Tjeneste', 'service', [['', 'Alle'], ...[...new Set(all.map((e) => e.service))].map((s) => [s, svcName(s)])]),
-    pick('Type', 'kind', [['', 'Alle'], ['audit', 'Revisjon'], ['error', 'Feil']]),
+    pick('Type', 'kind', [['', 'Alle'], ['audit', 'Revisjon'], ['error', 'Feil'], ['state', 'Tilstand']]),
   );
   box.append(bar);
   const shown = all.filter((e) => (!logFilter.service || e.service === logFilter.service) && (!logFilter.kind || e.kind === logFilter.kind));
   if (!shown.length) { box.append(el('p', 'quiet', 'Ingen hendelser siste 30 dager.')); return box; }
-  const kindText = (e) => (e.kind === 'error' ? 'Feil' : 'Revisjon');
-  const lineText = (e) => [['Når', when(e.at)], ['Tjeneste', svcName(e.service)], ['Type', kindText(e)], ['Hva', eventText(e)], ['Hendelse', e.action], ['Hvem', BY[e.by] || '–']]
+  const kindText = (e) => (e.kind === 'error' ? 'Feil' : e.kind === 'state' ? 'Tilstand' : 'Revisjon');
+  const what = (e) => e.text || `${eventText(e)}${e.more || ''}`;
+  const lineText = (e) => [['Når', when(e.at)], ['Tjeneste', svcName(e.service)], ['Type', kindText(e)], ['Hva', what(e)], ['Hendelse', e.action], ['Hvem', BY[e.by] || '–']]
     .map(([k, v]) => `${k}: ${v}`).join('\n');
   box.append(table([['Når'], ['Tjeneste'], ['Type'], ['Hva'], ['Hvem'], ['', 'num']],
-    shown.slice(0, 200).map((e) => [{ text: when(e.at) }, { text: svcName(e.service) }, { node: e.kind === 'error' ? badge('failed', true, 'Feil') : el('span', 'lvl lvl-unknown small', 'Revisjon') },
-      { text: eventText(e) }, { text: BY[e.by] || '–' }, { node: copyButton(lineText(e), 'Kopier linjen'), cls: 'num' }])));
+    shown.slice(0, 200).map((e) => {
+      const kind = e.kind === 'error' ? badge('failed', true, 'Feil') : e.kind === 'state' ? badge(e.to === 'ok' ? 'ok' : e.to, true, 'Tilstand') : el('span', 'lvl lvl-unknown small', 'Revisjon');
+      const actions = el('span', 'row-actions');
+      if (e.kind === 'error' && /^(api|job)\./.test(e.action)) actions.append(detailButton(e.service, e.action));
+      actions.append(copyButton(lineText(e), 'Kopier linjen'));
+      return [{ text: when(e.at) }, { text: svcName(e.service) }, { node: kind }, { text: what(e) }, { text: BY[e.by] || '–' }, { node: actions, cls: 'num' }];
+    })));
   return box;
 }
 const JOB_STATE = { ok: 'ok', failed: 'failed', late: 'late', never: 'never' };
@@ -822,6 +924,19 @@ function serviceCard(s) {
   head.append(title, badge(s.shown));
   card.append(head);
   if (!r) return card;
+  // Hvorfor tjenesten ikke er i orden, og siden når. Linjene med en del av API-et eller en jobb kan åpnes.
+  if (s.reasons?.length) {
+    const why = el('div', 'why');
+    why.append(el('p', 'health', `Hvorfor${s.state_since ? `, siden ${when(s.state_since)}` : ''}:`));
+    const ul = el('ul');
+    for (const x of s.reasons) {
+      const li = el('li', null, x.text);
+      if (x.action) li.append(' ', detailButton(s.service, x.action));
+      ul.append(li);
+    }
+    why.append(ul);
+    card.append(why);
+  }
 
   const dl = el('dl', 'figs');
   dl.append(
@@ -873,7 +988,7 @@ async function showAdvanced() {
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));
     dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);
-    $('#events').replaceChildren(eventLog(live));
+    $('#events').replaceChildren(eventLog(live, s.transitions || []));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
     $('#cost').replaceChildren(costPanel(s.cost, s.usage_missing));
     $('#expiry').replaceChildren(expiryPanel(s.expiry));

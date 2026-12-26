@@ -7,6 +7,7 @@
 // - app_kv: det åpne sammendraget fra Upptime (src/upptime.js) og fra de egne sjekkene (probe_state, probes).
 
 import { shownState, silentAfter, REPORT_EVERY_MS } from './contract.js';
+import { reasons, reasonText } from './reason.js';
 
 export const LOG_DAYS = 30;
 let ready = null;
@@ -26,6 +27,8 @@ export function ensureSchema(db) {
       db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
     ]);
     await addColumn(db, 'reports', 'version', 'TEXT');
+    // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
+    await addColumn(db, 'report_log', 'reason', 'TEXT');
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -35,7 +38,7 @@ export async function saveReport(db, snap, now = Date.now()) {
   await db.batch([
     db.prepare('INSERT INTO reports (service, received, state, body, version) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (service) DO UPDATE SET received = ?2, state = ?3, body = ?4, version = ?5')
       .bind(snap.service, now, snap.state, JSON.stringify(snap), snap.version),
-    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state) VALUES (?1, ?2, ?3)').bind(snap.service, now, snap.state),
+    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state, reason) VALUES (?1, ?2, ?3, ?4)').bind(snap.service, now, snap.state, snap.state === 'ok' ? null : reasonText(snap) || null),
   ]);
 }
 
@@ -56,6 +59,30 @@ export function okShare(rows, from, to, holdMs = 15 * 60 * 1000) {
 }
 
 /** Alle rapportene, med tilstanden som vises (stille når den er for gammel). */
+/** Når den nåværende tilstanden begynte: første rapport etter siste rapport med en annen tilstand (innen loggen). */
+export function stateSince(log, state) {
+  if (!state) return null;
+  const l = [...log].sort((a, b) => a.received - b.received);
+  let since = null;
+  for (const x of l) { if (x.state !== state) since = null; else if (since == null) since = x.received; }
+  return since == null ? null : new Date(since).toISOString();
+}
+
+/** Overgangene mellom tilstander de siste dagene, med årsaken lagret ved rapporten. Til Logg i Avansert. */
+export async function transitions(db, services, now = Date.now(), days = 30) {
+  await ensureSchema(db);
+  const { results } = await db.prepare('SELECT service, received, state, reason FROM report_log WHERE received >= ?1 ORDER BY service, received').bind(now - days * 864e5).all();
+  const out = [];
+  const prev = {};
+  for (const x of results) {
+    if (!services.includes(x.service)) continue;
+    const p = prev[x.service];
+    if (p && p.state !== x.state) out.push({ service: x.service, at: new Date(x.received).toISOString(), from: p.state, to: x.state, reason: x.state === 'ok' ? p.reason || null : x.reason || null });
+    prev[x.service] = x;
+  }
+  return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 200);
+}
+
 export async function reports(db, services, now = Date.now()) {
   await ensureSchema(db);
   const { results } = await db.prepare('SELECT service, received, state, body FROM reports').all();
@@ -74,6 +101,8 @@ export async function reports(db, services, now = Date.now()) {
       received: r ? new Date(r.received).toISOString() : null,
       report: body,
       ok_share: { day: okShare(mine, now - 86400 * 1000, now, hold), week: okShare(mine, since, now, hold) },
+      reasons: body && body.state !== 'ok' ? reasons(body) : [],
+      state_since: stateSince(mine, r?.state),
     };
   });
 }
