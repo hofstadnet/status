@@ -14,6 +14,10 @@ const RAW = 'https://raw.githubusercontent.com/hofstadnet/operations/HEAD/expiry
 const DAY = 864e5;
 export const REPEAT_MS = 7 * DAY;
 export const MAX_ITEMS = 200;
+// Bare https-lenker, så en lenke i lista ikke kan kjøre kode i siden
+const url = (v) => { const t = text(v, 500); if (!t) return null; try { const u = new URL(t); return u.protocol === 'https:' ? u.href : undefined; } catch { return undefined; } };
+// Kommandoen beholder linjeskift og innrykk, men ikke andre kontrolltegn
+const multi = (v, n) => (typeof v === 'string' && v.trim() ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().slice(0, n) : null);
 const text = (v, n) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : null);
 
 const ensureExpiry = (db) => ensureSchema(db);
@@ -34,13 +38,16 @@ export function cleanItem(x) {
   const nd = x.notify_days == null || x.notify_days === '' ? 45 : Number(x.notify_days);
   if (!Number.isInteger(nd) || nd < 1 || nd > 365) return { error: 'Varslingsgrensen er hele dager, fra 1 til 365' };
   const id = typeof x.id === 'string' && /^[a-z0-9-]{1,60}$/.test(x.id) ? x.id : slug(name);
-  return { item: { id, name, used_by: text(x.used_by, 300), renew: text(x.renew, 300), expires, notify_days: nd, note: text(x.note, 300) } };
+  const renew_url = url(x.renew_url), job_url = url(x.job_url);
+  if (renew_url === undefined || job_url === undefined) return { error: 'Lenkene må begynne med https://' };
+  return { item: { id, name, used_by: text(x.used_by, 300), renew: text(x.renew, 600), expires, notify_days: nd, note: text(x.note, 300),
+    renew_url, command: multi(x.command, 3000), job_url, verify: text(x.verify, 600) } };
 }
 
 /** Lista med dager igjen, sortert med det som går ut først. */
 export async function listExpiry(db, now = Date.now()) {
   await ensureExpiry(db);
-  const { results } = await db.prepare('SELECT id, name, used_by, renew, expires, notify_days, note, updated, notified FROM expiry').all();
+  const { results } = await db.prepare('SELECT id, name, used_by, renew, expires, notify_days, note, renew_url, command, job_url, verify, updated, notified FROM expiry').all();
   return results.map((r) => {
     const t = r.expires ? Date.parse(r.expires) : NaN;
     return { ...r, days_left: Number.isFinite(t) ? Math.floor((t - now) / DAY) : null };
@@ -55,12 +62,35 @@ export async function saveExpiry(db, x, now = Date.now()) {
   const n = await db.prepare('SELECT COUNT(*) AS n FROM expiry WHERE id <> ?1').bind(c.item.id).first();
   if ((n?.n || 0) >= MAX_ITEMS) return { error: `Høyst ${MAX_ITEMS} punkter` };
   const i = c.item;
-  await db.prepare(`INSERT INTO expiry (id, name, used_by, renew, expires, notify_days, note, updated, notified)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)
-      ON CONFLICT (id) DO UPDATE SET name = ?2, used_by = ?3, renew = ?4, notify_days = ?6, note = ?7, updated = ?8,
-        notified = CASE WHEN expiry.expires IS ?5 THEN expiry.notified ELSE NULL END, expires = ?5`)
-    .bind(i.id, i.name, i.used_by, i.renew, i.expires, i.notify_days, i.note, now).run();
+  await upsert(db, i, now).run();
   return { item: i };
+}
+
+function upsert(db, i, now) {
+  return db.prepare(`INSERT INTO expiry (id, name, used_by, renew, expires, notify_days, note, renew_url, command, job_url, verify, updated, notified)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10, ?11, ?12, ?8, NULL)
+      ON CONFLICT (id) DO UPDATE SET name = ?2, used_by = ?3, renew = ?4, notify_days = ?6, note = ?7, updated = ?8,
+        renew_url = ?9, command = ?10, job_url = ?11, verify = ?12,
+        notified = CASE WHEN expiry.expires IS ?5 THEN expiry.notified ELSE NULL END, expires = ?5`)
+    .bind(i.id, i.name, i.used_by, i.renew, i.expires, i.notify_days, i.note, now, i.renew_url, i.command, i.job_url, i.verify);
+}
+
+/**
+ * Leser inn en fil fra «Last ned lista» (eller en med fremgangsmåten): punkter med samme id oppdateres, nye legges til,
+ * og ingen slettes. Gir { saved, errors } der errors er punktene som ikke ble godtatt.
+ */
+export async function importExpiry(db, json, now = Date.now()) {
+  const list = Array.isArray(json?.items) ? json.items : null;
+  if (!list) return { error: 'Fila mangler items' };
+  if (list.length > MAX_ITEMS) return { error: `Høyst ${MAX_ITEMS} punkter` };
+  await ensureExpiry(db);
+  const ok = [], errors = [];
+  for (const x of list) { const c = cleanItem(x); if (c.error) errors.push({ name: text(x?.name, 120), error: c.error }); else ok.push(c.item); }
+  const ids = new Set(ok.map((i) => i.id));
+  const { results } = await db.prepare('SELECT id FROM expiry').all();
+  if (new Set([...results.map((r) => r.id), ...ids]).size > MAX_ITEMS) return { error: `Høyst ${MAX_ITEMS} punkter` };
+  if (ok.length) await db.batch(ok.map((i) => upsert(db, i, now)));
+  return { saved: ok.length, errors };
 }
 
 export async function deleteExpiry(db, id) {
@@ -100,9 +130,10 @@ export function dueItems(items, now = Date.now()) {
 
 /** Teksten i e-posten. */
 export function expiryText(due, site) {
-  const lines = due.map((i) => `- ${i.name}: ${i.days_left < 0 ? `utløpt ${i.expires}` : `utløper ${i.expires} (${i.days_left} dager)`}${i.renew ? `\n  Fornyes: ${i.renew}` : ''}`);
-  return ['Dette utløper snart:', '', ...lines, '', 'Når det er fornyet, setter du ny dato under Avansert › Avhengigheter. Da stopper varslet.',
-    site ? `\n${site}#/avansert` : ''].join('\n').trim() + '\n';
+  const lines = due.map((i) => `- ${i.name}: ${i.days_left < 0 ? `utløpt ${i.expires}` : `utløper ${i.expires} (${i.days_left} dager)`}`
+    + (site ? `\n  Slik fornyer du: ${site}#/avansert/avhengigheter?punkt=${i.id}` : i.renew ? `\n  Fornyes: ${i.renew}` : ''));
+  return ['Dette utløper snart:', '', ...lines, '', 'Lenken åpner punktet med lenken dit det lages, kommandoen og jobben som kjøres etterpå.',
+    'Når det er fornyet, setter du ny dato der. Da stopper varslet.'].join('\n').trim() + '\n';
 }
 
 /** Mottakeren: ALERT_TO, ellers den første eieradressen. */

@@ -37,6 +37,8 @@ export async function ensureSchema(db) {
   await addColumn(db, 'reports', 'version', 'TEXT');
   // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
   await addColumn(db, 'report_log', 'reason', 'TEXT');
+  // Hvordan hvert punkt i expiry fornyes: lenken dit det lages, kommandoen, jobben etterpå og sjekken (src/expiry.js)
+  for (const c of ['renew_url', 'command', 'job_url', 'verify']) await addColumn(db, 'expiry', c, 'TEXT');
   done.add(db);
 }
 

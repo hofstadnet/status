@@ -257,6 +257,14 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .expiry-form input { font-family: inherit; width: 18ch; }
 .expiry-form input[name="name"], .expiry-form input[name="used_by"], .expiry-form input[name="renew"], .expiry-form input[name="note"] { width: 34ch; max-width: 100%; }
 .expiry-form p { flex-basis: 100%; margin: 0; }
+.expiry-form label.wide { flex-basis: 100%; }
+.expiry-form textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; width: 100%; box-sizing: border-box; background: var(--surface); color: inherit; border: 1px solid var(--rule); border-radius: 8px; padding: 8px; }
+.expiry-form input[name="renew_url"], .expiry-form input[name="job_url"], .expiry-form input[name="verify"] { width: 48ch; max-width: 100%; }
+.expiry-detail { margin-top: 12px; padding: 12px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); }
+.expiry-detail h3 { margin: 0 0 8px; }
+.expiry-detail p { margin: 6px 0; overflow-wrap: anywhere; }
+.expiry-cmd { margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; white-space: pre; font-size: 13px; }
+.expiry-detail .copy { margin-left: 8px; min-height: 32px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .expiry-bar .btn, #expiry td .btn { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 
 /* Underfaner i Avansert: alltid synlige under toppfeltet, og kan rulles sidelengs på mobil */
