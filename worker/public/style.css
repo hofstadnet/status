@@ -296,3 +296,10 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 @media (max-width: 560px) { .cost .figs { grid-template-columns: 1fr; } .cost .wide { display: none; } }
 .cost td.num { white-space: nowrap; }
 .trace-out .copy, .log .copy { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.chart .tick.mid { text-anchor: middle; }
+.chart .band { stroke: none; opacity: 0.18; }
+.chart .band.c1 { fill: var(--c1); }
+.forecast .presets { display: flex; gap: 6px; flex-wrap: wrap; align-self: flex-end; }
+.forecast .presets .btn, .forecast input { min-height: 36px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; }
+.forecast input { width: 7em; color: var(--ink); }
+@media (max-width: 560px) { .forecast .wide { display: none; } }

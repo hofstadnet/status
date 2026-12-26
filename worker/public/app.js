@@ -490,6 +490,7 @@ function usagePanel(u, missing) {
   const box = el('div', 'usage');
   if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
   if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
+  box.append(tabLink('kostnad', 'Hva dette koster, og prognosen fram i tid, står under Kostnad'));
   const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : countText(v));
   const rows = u.items.map((it) => {
     const shareUsed = it.used / it.limit, shareProj = it.projected == null ? null : it.projected / it.limit;
@@ -528,6 +529,95 @@ const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD`);
 const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
 const amountText = (kind, v) => (kind === 'bytes' ? bytesText(v) : kind === 'ms' ? `${countText(v)} ms` : countText(v));
 
+function tabLink(tab, text) {
+  const p = el('p', 'quiet tab-link');
+  const a = el('a', null, `${text} →`);
+  a.href = `#/avansert/${tab}`;
+  p.append(a);
+  return p;
+}
+
+// Prognosen fram i tid (/api/v1/forecast): kostnaden per måned i tre år med lav og høy, kostnaden om 3, 6, 12 og 36
+// måneder per tjeneste, og når grensene nås. Egen vekst i prosent per år kan legges oppå målt vekst.
+let forecastExtra = 0;
+const monthText = (m) => (m == null ? 'ikke innen 10 år' : m < 1 ? 'nå' : m < 24 ? `om ${nf(0).format(m)} mnd.` : `om ${nf(1).format(m / 12)} år`);
+const yearMonth = (d) => { if (!d) return '–'; const [y, m] = d.split('-'); return `${['jan.', 'feb.', 'mars', 'apr.', 'mai', 'juni', 'juli', 'aug.', 'sep.', 'okt.', 'nov.', 'des.'][+m - 1]} ${y}`; };
+function forecastPanel() {
+  const box = el('div', 'forecast');
+  const form = el('form', 'filters');
+  const label = el('label', null, 'Egen vekst i tillegg (% per år)');
+  const input = el('input');
+  Object.assign(input, { type: 'number', min: -90, max: 1000, step: 10, value: String(forecastExtra), inputMode: 'numeric', name: 'extra' });
+  label.append(input);
+  const presets = el('div', 'presets');
+  for (const v of [0, 25, 50, 100]) {
+    const b = el('button', 'btn small', v ? `+${v} %` : 'Bare målt');
+    b.type = 'button';
+    b.addEventListener('click', () => { input.value = String(v); load(); });
+    presets.append(b);
+  }
+  form.append(label, presets);
+  const out = el('div', 'forecast-out');
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); load(); });
+  input.addEventListener('change', load);
+  async function load() {
+    const v = Math.max(-90, Math.min(1000, Number(input.value) || 0));
+    forecastExtra = v;
+    out.replaceChildren(el('p', 'quiet', 'Regner …'));
+    try { out.replaceChildren(...forecastView(await getJson(`/api/v1/forecast?extra=${v}`))); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
+  }
+  box.append(form, out);
+  load();
+  return box;
+}
+function forecastView(f) {
+  if (!f || f.error) return [el('p', 'quiet', f?.error || 'Ingen prognose ennå.')];
+  const parts = [];
+  if (f.basis.uncertain) parts.push(el('p', 'health', `Usikkert: bare ${f.basis.flow_days} dager med bruk og ${f.basis.stock_days} dager med størrelse å regne på. Anslaget blir sikrere for hver dag, og databasene får egen historikk fra nå.`));
+  parts.push(forecastChart(f));
+  const svcs = [...new Set(f.horizons.flatMap((h) => Object.keys(h.by_service)))].filter((k) => f.horizons.some((h) => h.by_service[k] >= 0.01));
+  parts.push(table([['Om'], ['Måned'], ['Per måned', 'num'], ['Lav – høy', 'num'], ...svcs.map((k) => [`${COST_SVC[k] || k} over planen`, 'num wide'])],
+    f.horizons.map((h) => [{ text: h.months < 12 ? `${h.months} mnd.` : `${h.months / 12} år` }, { text: yearMonth(h.date) }, { text: usd(h.total), cls: 'num' },
+      { text: `${usd(Math.min(h.lo, h.hi))} – ${usd(Math.max(h.lo, h.hi))}`, cls: 'num' }, ...svcs.map((k) => ({ text: usd(h.by_service[k] || 0), cls: 'num wide' }))])));
+  const amt = (l, v) => (l.kind === 'bytes' ? bytesText(v) : countText(v));
+  parts.push(el('h3', 'sub', 'Når grensene nås'));
+  const rows = f.limits.filter((l) => l.months != null || l.now / l.limit >= 0.1);
+  parts.push(rows.length ? table([['Grense'], ['Nå', 'num'], ['Nås'], ['Tidligst – senest'], ['Per måned da', 'num'], ['Driver veksten']],
+    rows.map((l) => [{ text: `${l.label}${l.what ? ` (${l.what})` : ''}` }, { text: `${amt(l, l.now)} av ${amt(l, l.limit)}`, cls: 'num' },
+      { text: l.months == null ? 'ikke innen 10 år' : `${yearMonth(l.date)} (${monthText(l.months)})` },
+      { text: l.months == null && !l.earliest ? '–' : `${yearMonth(l.earliest)} – ${l.latest ? yearMonth(l.latest) : 'senere'}` },
+      { text: usd(l.cost_then), cls: 'num' }, { text: COST_SVC[l.service] || l.service || '–' }]))
+    : el('p', 'quiet', 'Ingen grenser nås innen 10 år med denne veksten.'));
+  parts.push(el('p', 'quiet', `Prognosen følger den målte veksten: fast drift er medianen per døgn siste 14 dager, og veksten er den typiske stigningen over de siste 30 dagene, så engangsjobber som henting bakover ikke teller. Lagring følger historikken for størrelsen. Lav og høy er spredningen i den målte veksten. Egen vekst legges oppå, for eksempel flere stasjoner eller brukere. D1 har en grense på 10 GB per database, som ikke kan økes. Prisene er fra ${PRICE_NOTE}.`));
+  return parts;
+}
+const PRICE_NOTE = 'prislistene hentet 26.12.2026, med R2-prisen som øker 15.3.2027';
+function forecastChart(f) {
+  const fig = el('figure', 'chart');
+  fig.append(el('figcaption', null, 'Kostnad per måned de neste tre årene (anslag, med lav og høy)'));
+  const pts = f.curve;
+  const W = 640, H = 200, L = 6, R = 6, T = 16, B = 20;
+  const hi = Math.max(...pts.map((p) => p.hi), 10) * 1.05;
+  const x = (m) => L + (W - L - R) * (m / 36);
+  const y = (v) => T + (H - T - B) * (1 - v / hi);
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Kostnad per måned: nå ${usd(pts[0].total)}, om ett år ${usd(pts[12].total)}, om tre år ${usd(pts[36].total)}.` });
+  for (const fr of [0, 0.5, 1]) g.append(svg('line', { x1: L, x2: W - R, y1: y(hi * fr), y2: y(hi * fr), class: fr ? 'grid' : 'axis' }));
+  const band = pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.hi).toFixed(1)}`).join('L') + 'L' + [...pts].reverse().map((p) => `${x(p.months).toFixed(1)} ${y(p.lo).toFixed(1)}`).join('L');
+  g.append(svg('path', { d: `M${band}Z`, class: 'band c1' }));
+  g.append(svg('path', { d: 'M' + pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.total).toFixed(1)}`).join('L'), class: 'mline c1' }));
+  for (const h of f.horizons) {
+    g.append(svg('circle', { cx: x(h.months), cy: y(h.total), r: 4, class: 'mdot c1' }));
+    g.append(svg('text', { x: Math.min(W - R - 2, x(h.months)), y: Math.max(T + 10, y(h.total) - 8), class: `tick${h.months === 36 ? ' end' : ''}` }, usd(h.total)));
+  }
+  g.append(svg('text', { x: L, y: 11, class: 'tick' }, `0 – ${usd(hi)}`));
+  g.append(svg('text', { x: L, y: H - 5, class: 'tick' }, 'Nå'));
+  g.append(svg('text', { x: x(12), y: H - 5, class: 'tick mid' }, '1 år'));
+  g.append(svg('text', { x: x(24), y: H - 5, class: 'tick mid' }, '2 år'));
+  g.append(svg('text', { x: W - R, y: H - 5, class: 'tick end' }, '3 år'));
+  fig.append(g);
+  return fig;
+}
+
 function costPanel(c, missing) {
   const w = el('div', 'cost');
   if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
@@ -541,6 +631,10 @@ function costPanel(c, missing) {
   if (b.over) card.append(el('p', 'health', `Anslaget for måneden er over budsjettet på ${usd(b.amount)}.`));
   card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra. Anslaget bruker snittet av de siste 7 dagene for resten av måneden.`));
   w.append(card);
+  w.append(tabLink('metning', 'Bruken mot grensene dag for dag står under Metning'));
+
+  w.append(el('h3', 'sub', 'Prognose fram i tid'));
+  w.append(forecastPanel());
 
   w.append(el('h3', 'sub', 'Per type'));
   w.append(table([['Type'], ['Anslag for måneden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
