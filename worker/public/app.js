@@ -502,6 +502,8 @@ async function showAdvanced() {
     $('#expiry').replaceChildren(expiryPanel(s.expiry));
     if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     $('#adv-parts').hidden = false;
+    $('#adv-tabs').hidden = false;
+    showTab();
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {
     // Uten innlogging svarer Access med en omdirigering (status 0 her) eller 403. Er man innlogget på en annen side på
@@ -511,6 +513,7 @@ async function showAdvanced() {
     else if ((e.status === 0 || e.status === 401) && window.HnSso?.tryAuto()) return;
     $('#services').replaceChildren();
     $('#adv-parts').hidden = true;
+    $('#adv-tabs').hidden = true;
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
     $('#login-denied').hidden = !new URLSearchParams(location.search).has('ingen-tilgang');
@@ -522,12 +525,25 @@ async function showAdvanced() {
 
 function view() { return location.hash.startsWith('#/avansert') ? 'advanced' : 'overview'; }
 
+// Underfanene i Avansert har egne adresser (#/avansert/jobber og så videre), så de kan lenkes til og bokmerkes
+const TABS = ['oversikt', 'jobber', 'malinger', 'metning', 'avhengigheter', 'logg'];
+function tab() { const t = location.hash.split('/')[2] || 'oversikt'; return TABS.includes(t) ? t : 'oversikt'; }
+function showTab() {
+  const t = tab();
+  document.querySelectorAll('#advanced .tab').forEach((s) => { s.hidden = s.dataset.tab !== t; });
+  document.querySelectorAll('#adv-tabs a').forEach((a) => { if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#adv-tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const name = $('#adv-tabs a[aria-current]')?.textContent || 'Avansert';
+  document.title = `${t === 'oversikt' ? 'Avansert' : name} · Status · hofstad.net`;
+}
+
 async function render() {
   const v = view();
   $('#overview').hidden = v !== 'overview';
   $('#advanced').hidden = v !== 'advanced';
   document.querySelectorAll('.nav a[data-view]').forEach((a) => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  document.title = v === 'advanced' ? 'Avansert · Status · hofstad.net' : 'Status · hofstad.net';
+  document.title = 'Status · hofstad.net';
+  if (v === 'advanced') showTab();
   const btn = $('#refresh');
   btn.classList.add('spin');
   try {
@@ -539,7 +555,15 @@ async function render() {
   } finally { btn.classList.remove('spin'); }
 }
 
-window.addEventListener('hashchange', () => { document.querySelector('.menu')?.removeAttribute('open'); render(); });
+// Bytte av underfane i Avansert henter ikke på nytt: tallene er alt der
+let lastView = view();
+window.addEventListener('hashchange', () => {
+  document.querySelector('.menu')?.removeAttribute('open');
+  const v = view();
+  if (v === 'advanced' && lastView === 'advanced' && !$('#adv-parts').hidden) { showTab(); return; }
+  lastView = v;
+  render();
+});
 $('#refresh').addEventListener('click', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 setInterval(() => { if (!document.hidden) render(); }, 60 * 1000);

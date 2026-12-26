@@ -64,21 +64,41 @@
         <p class="alert" id="login-denied" hidden>Du er logget inn med en konto som ikke har tilgang. <a href="/cdn-cgi/access/logout">Logg ut</a> og prøv en annen.</p>
         <p class="fine">Bare for eieren.</p>
       </section>
-      <div id="services" class="cards"></div>
-      <p id="waiting" class="updated"></p>
+      <nav class="tabs" id="adv-tabs" aria-label="Deler av Avansert" hidden>
+        <a href="#/avansert" data-tab="oversikt">Oversikt</a>
+        <a href="#/avansert/jobber" data-tab="jobber">Jobber</a>
+        <a href="#/avansert/malinger" data-tab="malinger">Målinger</a>
+        <a href="#/avansert/metning" data-tab="metning">Metning</a>
+        <a href="#/avansert/avhengigheter" data-tab="avhengigheter">Avhengigheter</a>
+        <a href="#/avansert/logg" data-tab="logg">Logg</a>
+      </nav>
+      <section class="tab" data-tab="oversikt" aria-label="Oversikt">
+        <div id="services" class="cards"></div>
+        <p id="waiting" class="updated"></p>
+      </section>
       <div id="adv-parts" hidden>
-        <h2>Jobber</h2>
-        <div id="jobs"></div>
-        <h2>Grafer</h2>
-        <div id="graphs"></div>
-        <h2>Metning: bruken mot planen hos Cloudflare</h2>
-        <div id="usage"></div>
-        <h2>Slå opp feilkode</h2>
-        <div id="trace"></div>
-        <h2>Det som utløper</h2>
-        <div id="expiry"></div>
-        <h2>Logg: revisjon og feil, siste 30 dager</h2>
-        <div id="events"></div>
+        <section class="tab" data-tab="jobber" aria-labelledby="t-jobber" hidden>
+          <h2 id="t-jobber">Jobber i alle tjenestene</h2>
+          <div id="jobs"></div>
+        </section>
+        <section class="tab" data-tab="malinger" aria-labelledby="t-malinger" hidden>
+          <h2 id="t-malinger">Målinger</h2>
+          <div id="graphs"></div>
+        </section>
+        <section class="tab" data-tab="metning" aria-labelledby="t-metning" hidden>
+          <h2 id="t-metning">Metning: bruken mot planen hos Cloudflare</h2>
+          <div id="usage"></div>
+        </section>
+        <section class="tab" data-tab="avhengigheter" aria-labelledby="t-avh" hidden>
+          <h2 id="t-avh">Det som utløper</h2>
+          <div id="expiry"></div>
+        </section>
+        <section class="tab" data-tab="logg" aria-labelledby="t-logg" hidden>
+          <h2 id="t-logg">Slå opp feilkode</h2>
+          <div id="trace"></div>
+          <h2>Revisjon og feil, siste 30 dager</h2>
+          <div id="events"></div>
+        </section>
       </div>
       <p id="adv-updated" class="updated"></p>
     </section>
