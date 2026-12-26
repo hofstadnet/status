@@ -7,6 +7,7 @@
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
+import { log, logError } from './log.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { userFor } from './access.js';
 import { cleanSnapshot, ContractError } from './contract.js';
@@ -70,7 +71,7 @@ export default {
       }
       return env.ASSETS.fetch(req);
     } catch (e) {
-      console.log(JSON.stringify({ msg: 'feil', path: url.pathname.startsWith('/api/') ? 'api' : 'side', error: e?.name || 'Error' }));
+      logError('hofstadnet.request.failed', e, { 'http.route': url.pathname.startsWith('/api/') ? '/api/*' : '/*' });
       return json({ error: 'Noe gikk galt' }, 500);
     }
   },
@@ -83,10 +84,10 @@ export default {
         await ensureSchema(env.STATUS_DB);
         const { state } = await runProbes(env.STATUS_DB, { getKv, putKv });
         const down = Object.entries(state).filter(([, s]) => s.fails > 0).map(([slug, s]) => `${slug}:${s.code}`);
-        console.log(JSON.stringify({ msg: 'sjekk', ok: down.length === 0, feil: down }));
+        log('hofstadnet.probe.run', { 'hofstadnet.probe.down': down }, down.length ? 'WARN' : 'INFO');
         openCache = { at: 0, body: null };
       } catch (e) {
-        console.log(JSON.stringify({ msg: 'sjekk', ok: false, error: e?.name || 'Error' }));
+        logError('hofstadnet.probe.run', e);
       }
       // Upptime endrer seg sjelden, så det hentes hvert 10. minutt
       if (minute % 10 < 5) { try {
@@ -96,17 +97,17 @@ export default {
         if (fresh.incidents == null) fresh.incidents = old?.value?.incidents || [];
         if (fresh.last_run == null) fresh.last_run = old?.value?.last_run || null;
         await putKv(env.STATUS_DB, 'upptime', fresh);
-        console.log(JSON.stringify({ msg: 'upptime', ok: true }));
+        log('hofstadnet.upptime.fetch');
       } catch (e) {
-        console.log(JSON.stringify({ msg: 'upptime', ok: false, error: e?.name || 'Error' }));
+        logError('hofstadnet.upptime.fetch', e);
       } }
       // Bruken hos Cloudflare og det som utløper endrer seg sakte: én gang i timen, én skriving hver
       if (minute < 5) {
         try {
           const u = await fetchUsage(env);
           if (u) await putKv(env.STATUS_DB, 'usage', u);
-        } catch (e) { console.log(JSON.stringify({ msg: 'bruk', ok: false, error: String(e?.message || e?.name).slice(0, 160) })); }
-        try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { console.log(JSON.stringify({ msg: 'utløp', ok: false, error: e?.name || 'Error' })); }
+        } catch (e) { logError('hofstadnet.usage.fetch', e, { withMessage: true }); }
+        try { await putKv(env.STATUS_DB, 'expiry', await fetchExpiry()); } catch (e) { logError('hofstadnet.expiry.fetch', e); }
       }
       if (hour === 3 && minute < 5) { await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB); }
     })());
@@ -127,7 +128,7 @@ export class StatusIngest extends WorkerEntrypoint {
       return { ok: true };
     } catch (e) {
       const error = e instanceof ContractError ? e.message : 'lagring';
-      console.log(JSON.stringify({ msg: 'rapport', ok: false, service: typeof snapshot?.service === 'string' ? snapshot.service.slice(0, 16) : null, error }));
+      log('hofstadnet.report.rejected', { 'hofstadnet.report.service': typeof snapshot?.service === 'string' ? snapshot.service.slice(0, 16) : null, 'error.type': String(error).slice(0, 80) }, 'WARN');
       return { ok: false, error };
     }
   }

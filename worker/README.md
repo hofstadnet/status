@@ -61,6 +61,26 @@ kontrakten. Den daglige kontrollen i hofstadnet/operations (`contracts.json`) me
 Aldri navn på kilder eller stasjoner, brukere eller adresser. Feiltekstene i `detail.jobs` renses for adresser igjen her
 (`cleanText`). Rapporter over 48 KB avvises.
 
+### Koblingen til OpenTelemetry
+
+Rapporten er et sammendrag per dag og ikke OTLP, fordi Cloudflare ikke sender målinger med OTLP (desember 2026). Feltene
+kobles slik til navnene i OpenTelemetry (hofstadnet/guidelines, `observability.md`):
+
+| Felt i rapporten | OpenTelemetry |
+| --- | --- |
+| `service` | `service.name` |
+| `version` | `service.version` |
+| `api_24h.requests`, `detail.api_days[].requests` | antall i `http.server.request.duration` |
+| `api_24h.errors`, `detail.api_days[].errors` | samme, med `http.response.status_code` 5xx og `error.type` |
+| `detail.api_days[].avg_ms`, `detail.areas_7d[].max_ms` | `http.server.request.duration` (OTel bruker sekunder, her ms) |
+| `detail.areas_7d[].area` | `http.route` (bare den første delen av ruten) |
+| `size.db_bytes`, `detail.size_days[].db_bytes` | `db.client.*` har ikke størrelse: `hofstadnet.db.size` (byte) |
+| `detail.jobs[]` | `hofstadnet.job.*`: `id`, `state`, `last_at`, `ms` (varighet) |
+| `detail.events[]` | logghendelser: `action` er `event.name`, `kind` `error` gir `severity_text` `ERROR` |
+
+Loggene fra Workeren har feltene `event.name`, `severity_text`, `service.name` og `error.type` (`src/log.js`).
+Sporing er av, fordi Cloudflare tar med IP, nettleserinfo og hele adressen i sporene.
+
 `service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx, flights og
 airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
 (wrangler.jsonc), gi den en binding `STATUS` til `hofstadnet-status` med entrypoint `StatusIngest`, og send
