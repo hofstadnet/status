@@ -20,7 +20,7 @@ import { runProbes, trimProbes } from './probe.js';
 import { fetchUsage } from './usage.js';
 import { costs } from './cost.js';
 import { appendHist } from './forecast.js';
-import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry } from './expiry.js';
+import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
 
 const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
@@ -61,19 +61,29 @@ async function handleApi(req, env, trace) {
   if (path === '/api/v1/tokens' || path.startsWith('/api/v1/tokens/')) return tokenAdmin(req, env, user, path);
   // Det som utløper: eieren endrer lista i Avansert. Bare fra siden selv (Origin), så en annen side ikke kan sende
   // skjemaet med innloggingen til eieren.
-  const ex = /^\/api\/v1\/expiry(?:\/([a-z0-9-]{1,60}|test))?$/.exec(path);
+  const ex = /^\/api\/v1\/expiry(?:\/([a-z0-9-]{1,60}))?$/.exec(path);
   if (ex && req.method !== 'GET') {
     if (req.headers.get('Origin') !== url.origin) return json({ error: 'Ikke tillatt' }, 403);
     if (req.method === 'POST' && ex[1] === 'test') return json(await notifyExpiry(env, { test: true }));
+    if (req.method === 'POST' && ex[1] === 'import') {
+      const raw = await req.text();
+      if (raw.length > 500_000) return json({ error: 'Fila er for stor' }, 413);
+      let body = null;
+      try { body = JSON.parse(raw); } catch { return json({ error: 'Ugyldig JSON' }, 400); }
+      const out = await importExpiry(env.STATUS_DB, body);
+      if (out.error) return json(out, 400);
+      log('hofstadnet.expiry.imported', { 'hofstadnet.expiry.saved': out.saved, 'hofstadnet.expiry.rejected': out.errors.length });
+      return json(out);
+    }
     if (req.method === 'POST' && !ex[1]) {
       let body = null;
-      try { body = JSON.parse((await req.text()).slice(0, 4000)); } catch { return json({ error: 'Ugyldig JSON' }, 400); }
+      try { body = JSON.parse((await req.text()).slice(0, 8000)); } catch { return json({ error: 'Ugyldig JSON' }, 400); }
       const out = await saveExpiry(env.STATUS_DB, body);
       if (out.error) return json(out, 400);
       log('hofstadnet.expiry.saved', {});
       return json(out);
     }
-    if (req.method === 'DELETE' && ex[1] && ex[1] !== 'test') return json(await deleteExpiry(env.STATUS_DB, ex[1]));
+    if (req.method === 'DELETE' && ex[1] && ex[1] !== 'test' && ex[1] !== 'import') return json(await deleteExpiry(env.STATUS_DB, ex[1]));
     return json({ error: 'Ikke tillatt' }, 405);
   }
   if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);

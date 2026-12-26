@@ -720,7 +720,12 @@ function expiryForm(item, done) {
   field('Utløper', 'expires', { type: 'date' });
   field('Varsle dager før', 'notify_days', { type: 'number', min: 1, max: 365, step: 1, value: item?.notify_days ?? 45 });
   field('Brukes av', 'used_by', { maxLength: 300 });
-  field('Fornyes', 'renew', { maxLength: 300 });
+  field('Slik fornyes det', 'renew', { maxLength: 600 });
+  field('Lenke dit det lages (https)', 'renew_url', { type: 'url', maxLength: 500, placeholder: 'https://' });
+  const cl = el('label', 'wide', 'Kommando (PowerShell, ber om verdien skjult)'); const ct = el('textarea');
+  Object.assign(ct, { name: 'command', rows: 5, maxLength: 3000, spellcheck: false, value: item?.command ?? '' }); cl.append(ct); form.append(cl);
+  field('Jobben som kjøres etterpå (https)', 'job_url', { type: 'url', maxLength: 500, placeholder: 'https://' });
+  field('Slik ser du at det virker', 'verify', { maxLength: 600 });
   field('Merknad', 'note', { maxLength: 300 });
   const save = el('button', 'btn', 'Lagre'); save.type = 'submit';
   const cancel = el('button', 'btn', 'Avbryt'); cancel.type = 'button';
@@ -741,6 +746,39 @@ function expiryForm(item, done) {
   return form;
 }
 
+// Ett punkt åpnet: alt som trengs for å fornye det, med kopiknapp på kommandoen. Adressen har ?punkt=<id>, så
+// e-postvarselet lenker rett hit, og punktet står åpent også når siden oppdaterer seg.
+let lastExpiry = null;
+function punktId() { return new URLSearchParams(location.hash.split('?')[1] || '').get('punkt'); }
+function setPunkt(id) { history.replaceState(null, '', `#/avansert/avhengigheter${id ? `?punkt=${encodeURIComponent(id)}` : ''}`); }
+const safeHttps = (u) => (typeof u === 'string' && u.startsWith('https://') ? u : null);
+
+function expiryDetail(i, onEdit) {
+  const w = el('section', 'expiry-detail');
+  w.setAttribute('aria-label', i.name);
+  w.append(el('h3', null, i.name));
+  const row = (label, node) => { const p = el('p'); p.append(el('strong', null, `${label}: `), node); w.append(p); };
+  const link = (u, text) => { const a = el('a', null, text); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+  row('Utløper', document.createTextNode(i.expires ? `${i.expires}${i.days_left == null ? '' : i.days_left < 0 ? ' (utløpt)' : ` (${i.days_left} dager igjen)`}` : 'Ingen dato'));
+  if (i.used_by) row('Brukes av', document.createTextNode(i.used_by));
+  if (safeHttps(i.renew_url)) row('Lages her', link(i.renew_url, new URL(i.renew_url).host + new URL(i.renew_url).pathname.replace(/\/$/, '')));
+  if (i.renew) row('Slik fornyes det', document.createTextNode(i.renew));
+  if (i.command) {
+    const head = el('p'); head.append(el('strong', null, 'Kommando '), copyButton(i.command, `Kopier kommandoen for ${i.name}`));
+    const pre = el('pre', 'expiry-cmd'); pre.append(el('code', null, i.command));
+    w.append(head, pre);
+  }
+  if (safeHttps(i.job_url)) row('Kjør etterpå', link(i.job_url, i.job_url.replace(/^https:\/\/github\.com\//, '')));
+  if (i.verify) row('Slik ser du at det virker', document.createTextNode(i.verify));
+  if (i.note) row('Merknad', document.createTextNode(i.note));
+  w.append(el('p', 'quiet', 'Når det er fornyet: trykk Endre og sett ny dato. Da stopper varslet.'));
+  const bar = el('p', 'expiry-bar');
+  const e = el('button', 'btn small', 'Endre'); e.type = 'button'; e.addEventListener('click', onEdit);
+  const c = el('button', 'btn small', 'Lukk'); c.type = 'button'; c.addEventListener('click', () => { setPunkt(null); w.remove(); });
+  bar.append(e, ' ', c); w.append(bar);
+  return w;
+}
+
 function expiryPanel(x) {
   const items = x?.items || [];
   const lvl = (i) => (i.days_left == null ? 'unknown' : i.days_left < 0 ? 'down' : i.days_left <= i.notify_days ? 'degraded' : 'up');
@@ -748,12 +786,15 @@ function expiryPanel(x) {
   const edit = el('div');
   const reload = async (changed) => { edit.replaceChildren(); if (changed) { try { const s = await getJson('/api/v1/services'); $('#expiry').replaceChildren(expiryPanel(s.expiry)); } catch { /* vises ved neste oppdatering */ } } };
   const open = (item) => { edit.replaceChildren(expiryForm(item, reload)); edit.querySelector('input')?.focus(); };
+  const show = (item) => { setPunkt(item.id); edit.replaceChildren(expiryDetail(item, () => open(item))); edit.querySelector('h3')?.scrollIntoView({ block: 'nearest' }); };
   if (items.length) {
-    w.append(table([['Hva'], ['Utløper'], ['Dager igjen', 'num'], ['Tilstand'], ['Brukes av'], ['Fornyes'], ['', 'num']],
+    w.append(table([['Hva'], ['Utløper'], ['Dager igjen', 'num'], ['Tilstand'], ['Brukes av'], ['', 'num']],
       items.map((i) => { const b = el('button', 'btn small', 'Endre'); b.type = 'button'; b.addEventListener('click', () => open(i));
-        return [{ text: i.name }, { text: i.expires || '–' }, { text: i.days_left == null ? '–' : nf(0).format(i.days_left), cls: 'num' },
+        const a = el('a', null, i.name); a.href = `#/avansert/avhengigheter?punkt=${encodeURIComponent(i.id)}`;
+        a.addEventListener('click', (ev) => { ev.preventDefault(); show(i); });
+        return [{ node: a }, { text: i.expires || '–' }, { text: i.days_left == null ? '–' : nf(0).format(i.days_left), cls: 'num' },
           { node: badge(lvl(i), true, i.days_left == null ? 'Ukjent' : i.days_left < 0 ? 'Utløpt' : i.days_left <= i.notify_days ? 'Snart' : 'I orden') },
-          { text: i.used_by || '' }, { text: [i.renew, i.note].filter(Boolean).join(' · ') }, { node: b, cls: 'num' }]; })));
+          { text: i.used_by || '' }, { node: b, cls: 'num' }]; })));
   } else w.append(el('p', 'quiet', 'Lista er tom ennå. Første gang hentes den fra operations i løpet av en time.'));
   const add = el('button', 'btn small', 'Legg til'); add.type = 'button'; add.addEventListener('click', () => open(null));
   const test = el('button', 'btn small', 'Send testvarsel'); test.type = 'button';
@@ -762,13 +803,30 @@ function expiryPanel(x) {
   // Lasten ned lista som fil, som egen kopi (sikkerhetskopien til R2 kommer ved neste fornyelse av tokenene)
   const dl = el('button', 'btn small', 'Last ned lista'); dl.type = 'button';
   dl.addEventListener('click', () => {
-    const keep = items.map(({ id, name, used_by, renew, expires, notify_days, note }) => ({ id, name, used_by, renew, expires, notify_days, note }));
+    const keep = items.map(({ id, name, used_by, renew, expires, notify_days, note, renew_url, command, job_url, verify }) => ({ id, name, used_by, renew, expires, notify_days, note, renew_url, command, job_url, verify }));
     const url = URL.createObjectURL(new Blob([JSON.stringify({ exported: new Date().toISOString(), items: keep }, null, 2) + '\n'], { type: 'application/json' }));
     const a = el('a'); a.href = url; a.download = `utlop-${new Date().toISOString().slice(0, 10)}.json`; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-  const bar = el('p', 'expiry-bar'); bar.append(add, ' ', test, ' ', dl, out);
+  // Les inn en fil på samme form: punkter med samme id oppdateres, nye legges til, ingenting slettes
+  const file = el('input'); file.type = 'file'; file.accept = 'application/json,.json'; file.hidden = true;
+  const up = el('button', 'btn small', 'Les inn fil'); up.type = 'button'; up.addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0]; file.value = '';
+    if (!f) return;
+    let body;
+    try { body = JSON.parse(await f.text()); } catch { out.textContent = ' Fila er ikke gyldig JSON.'; return; }
+    try {
+      const r = await sendJson('/api/v1/expiry/import', 'POST', body);
+      const bad = r.errors?.length ? ` Ikke lest inn: ${r.errors.map((e) => `${e.name || 'uten navn'} (${e.error})`).join(', ')}.` : '';
+      await reload(true);
+      $('#expiry .expiry-bar span.quiet')?.replaceChildren(document.createTextNode(` Lest inn ${r.saved} punkter.${bad}`));
+    } catch (e) { out.textContent = ` Fikk ikke lest inn. ${e.message}${codeText(e)}`; }
+  });
+  const bar = el('p', 'expiry-bar'); bar.append(add, ' ', test, ' ', dl, ' ', up, file, out);
   w.append(bar, edit);
+  const want = punktId() && items.find((i) => i.id === punktId());
+  if (want) show(want);
   w.append(el('p', 'quiet', `Lista ligger bare her, bak innloggingen. ${x?.mail ? 'Du får én e-post om dagen når noe er innenfor grensen, og samme punkt høyst én gang i uka til datoen er endret.' : 'E-postvarsel er ikke satt opp i denne publiseringen.'} Når noe er fornyet, setter du ny dato.`));
   return w;
 }
@@ -1150,7 +1208,9 @@ async function showAdvanced() {
     $('#events').replaceChildren(eventLog(live, s.transitions || []));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
     $('#cost').replaceChildren(costPanel(s.cost, s.usage_missing));
-    $('#expiry').replaceChildren(expiryPanel(s.expiry));
+    // Et skjema som er åpent, skal ikke viskes ut når siden oppdaterer seg hvert minutt
+    lastExpiry = s.expiry;
+    if (!$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(s.expiry));
     if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     if (!$('#tokens').childElementCount) $('#tokens').replaceChildren(tokenPanel());
     $('#adv-parts').hidden = false;
@@ -1212,7 +1272,12 @@ let lastView = view();
 window.addEventListener('hashchange', () => {
   document.querySelector('.menu')?.removeAttribute('open');
   const v = view();
-  if (v === 'advanced' && lastView === 'advanced' && !$('#adv-parts').hidden) { showTab(); return; }
+  if (v === 'advanced' && lastView === 'advanced' && !$('#adv-parts').hidden) {
+    showTab();
+    // En lenke til et punkt (?punkt=<id>) åpner det uten å hente alt på nytt
+    if (tab() === 'avhengigheter' && punktId() && lastExpiry && !$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(lastExpiry));
+    return;
+  }
   lastView = v;
   render();
 });

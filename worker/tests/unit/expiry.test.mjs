@@ -2,7 +2,7 @@
 // på e-post. Oppdiktede navn og adresser på example.invalid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanItem, listExpiry, saveExpiry, deleteExpiry, seedExpiry, dueItems, expiryText, notifyExpiry, REPEAT_MS } from '../../src/expiry.js';
+import { cleanItem, listExpiry, saveExpiry, deleteExpiry, seedExpiry, dueItems, expiryText, notifyExpiry, importExpiry, REPEAT_MS } from '../../src/expiry.js';
 
 /** D1 i minnet med node:sqlite. Én database for hele fila, fordi skjemaet lages én gang per modul. */
 async function memoryD1() {
@@ -80,7 +80,7 @@ test('varslet tar med det som er innenfor grensen eller utløpt, høyst én gang
   const t = expiryText(dueItems(items, NOW), 'https://status.example.invalid/');
   assert.match(t, /A: utløper 2027-01-12 \(2 dager\)/);
   assert.match(t, /B: utløpt 2027-01-01/);
-  assert.match(t, /status\.example\.invalid\/#\/avansert/);
+  assert.match(t, /status\.example\.invalid\/#\/avansert\/avhengigheter\?punkt=a/);
 });
 
 test('notifyExpiry sender én e-post, merker punktene og sender ikke igjen samme uke', async () => {
@@ -98,4 +98,32 @@ test('notifyExpiry sender én e-post, merker punktene og sender ikke igjen samme
   assert.deepEqual(await notifyExpiry(env, { test: true }), { test: true });
   assert.equal(sent.at(-1).subject, 'Status: TESTVARSEL');
   assert.deepEqual(await notifyExpiry({ STATUS_DB: db }, { now: NOW }), { skipped: 'ikke satt opp' });
+});
+
+test('lenkene må være https, og kommandoen beholder linjeskift', () => {
+  assert.match(cleanItem({ name: 'A', renew_url: 'javascript:alert(1)' }).error, /https/);
+  assert.match(cleanItem({ name: 'A', job_url: 'http://example.invalid/' }).error, /https/);
+  const { item } = cleanItem({ name: 'A', renew_url: 'https://example.invalid/tokens', command: 'cd D:\\git\\x\r\n  gh secret set A\u0007', verify: 'Planen viser «No changes»' });
+  assert.equal(item.renew_url, 'https://example.invalid/tokens');
+  assert.equal(item.command, 'cd D:\\git\\x\n  gh secret set A');
+  assert.equal(item.job_url, null);
+});
+
+test('importExpiry oppdaterer og legger til, sletter ingenting, og holder varslet når datoen er lik', async () => {
+  await reset();
+  await saveExpiry(db, { name: 'Token E', expires: '2027-01-15' }, NOW);
+  await saveExpiry(db, { name: 'Token F', expires: '2027-02-15' }, NOW);
+  await db.prepare("UPDATE expiry SET notified = ?1 WHERE id = 'token-e'").bind(NOW).run();
+  const out = await importExpiry(db, { items: [
+    { id: 'token-e', name: 'Token E', expires: '2027-01-15', command: 'gh secret set X --env y', renew_url: 'https://example.invalid/' },
+    { name: 'Token G', expires: '2027-03-01' },
+    { name: 'Dårlig', renew_url: 'ftp://example.invalid/' },
+  ] }, NOW);
+  assert.equal(out.saved, 2);
+  assert.deepEqual(out.errors.map((e) => e.name), ['Dårlig']);
+  const list = await listExpiry(db, NOW);
+  assert.deepEqual(list.map((i) => i.id), ['token-e', 'token-f', 'token-g']);
+  assert.equal(list[0].command, 'gh secret set X --env y');
+  assert.equal(list[0].notified, NOW);
+  assert.match((await importExpiry(db, {})).error, /items/);
 });
