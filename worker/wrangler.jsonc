@@ -20,7 +20,9 @@
     // Upptime i samme repo, som den åpne delen bygger på (src/upptime.js)
     "UPPTIME_REPO": "hofstadnet/status",
     // Reservesiden fra Upptime på GitHub Pages, som virker selv når Cloudflare ikke gjør det
-    "RESERVE_URL": "https://hofstadnet.github.io/status/"
+    "RESERVE_URL": "https://hofstadnet.github.io/status/",
+    // Månedsbudsjett i USD for kontoen hos Cloudflare (src/cost.js). Avansert og loggen varsler når anslaget passerer det.
+    "BUDGET_USD": "10"
   },
   "d1_databases": [
     // database_id hentes av publiseringen (worker.yml)

@@ -57,15 +57,20 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
     if (url.endsWith('/graphql')) {
       return new Response(JSON.stringify({ data: { viewer: { accounts: [{
         d1: [{ sum: { rowsRead: 10, rowsWritten: 5 }, dimensions: { date: '2026-12-25', databaseId: 'u1' } }, { sum: { rowsRead: 1, rowsWritten: 1 }, dimensions: { date: '2026-12-25', databaseId: 'gone' } }],
-        w: [{ sum: { requests: 7, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: 'w-a' } }, { sum: { requests: 1, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: '__unknown__' } }],
+        w: [{ sum: { requests: 7, errors: 0, cpuTimeUs: 12000 }, dimensions: { date: '2026-12-25', scriptName: 'w-a' } }, { sum: { requests: 1, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: '__unknown__' } }],
         r2: [{ max: { payloadSize: 99, objectCount: 2 }, dimensions: { date: '2026-12-25', bucketName: 'b' } }],
         ops: [{ sum: { requests: 3 }, dimensions: { date: '2026-12-25', actionType: 'PutObject' } }, { sum: { requests: 4 }, dimensions: { date: '2026-12-25', actionType: 'GetObject' } }],
       }] } } }));
     }
+    if (url.includes('/workers/observability/usage')) {
+      return new Response(JSON.stringify({ result: { breakdown: [{ bin: '2026-12-25 00:00:00', service: 'w-a', count: 3, eventSize: 900 }, { bin: '2026-12-25 00:00:00', service: 'w-a', count: 1, eventSize: 100 }, { bin: 'x', service: 'w-a', count: 1, eventSize: 5 }] } }));
+    }
     return new Response(JSON.stringify({ result: [{ uuid: 'u1', name: 'db-a', file_size: 1234 }, { uuid: 'u2', name: 'bad name<>', file_size: 1 }] }));
   };
   const u = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(u.workers['w-a'].cpu_ms['2026-12-25'], 12);
+  assert.deepEqual(u.logs['w-a'], { events: { '2026-12-25': 4 }, bytes: { '2026-12-25': 1000 } });
   assert.deepEqual(Object.keys(u.d1), ['db-a']);
   assert.equal(u.d1['db-a'].written['2026-12-25'], 5);
   assert.deepEqual(Object.keys(u.workers), ['w-a']);

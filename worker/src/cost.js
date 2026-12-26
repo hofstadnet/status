@@ -1,0 +1,150 @@
+// Kostnad (FinOps): beregnet kostnad hittil i måneden og anslag for hele måneden, fordelt på type og tjeneste, med det
+// planen har med trukket fra. Regnes av bruken som alt hentes én gang i timen (src/usage.js), så det koster ingen nye kall
+// eller skrivinger. Dette er et anslag ut fra listeprisene, ikke fakturaen: Cloudflare fakturerer etter
+// abonnementsdatoen, og avrunder selv.
+//
+// Prisene står bare her, med datoen de ble hentet. Andre tråder (kald lagring) bruker samme tall.
+
+export const PRICES = {
+  fetched: '2026-12-26',
+  currency: 'USD',
+  plan: 'Workers Paid',
+  sources: [
+    'https://developers.cloudflare.com/workers/platform/pricing/',
+    'https://developers.cloudflare.com/d1/platform/pricing/',
+    'https://developers.cloudflare.com/r2/pricing/',
+    'https://developers.cloudflare.com/workers/observability/pricing/',
+  ],
+  /** Fast pris per måned for planen. */
+  base: 5,
+  /** Per type: det planen har med per måned, og prisen per enhet over det. unit er enheten prisen gjelder. */
+  items: {
+    workers_requests: { label: 'Kall til Workers', included: 10e6, price: 0.30, unit: 1e6, kind: 'count' },
+    workers_cpu: { label: 'CPU-tid i Workers', included: 30e6, price: 0.02, unit: 1e6, kind: 'ms' },
+    d1_rows_read: { label: 'Leste rader i D1', included: 25e9, price: 0.001, unit: 1e6, kind: 'count' },
+    d1_rows_written: { label: 'Skrevne rader i D1', included: 50e6, price: 1.00, unit: 1e6, kind: 'count' },
+    d1_storage: { label: 'Lagring i D1', included: 5e9, price: 0.75, unit: 1e9, kind: 'bytes', stock: true },
+    r2_storage: { label: 'Lagring i R2 (standard)', included: 10e9, price: 0.0185, unit: 1e9, kind: 'bytes', stock: true },
+    r2_class_a: { label: 'R2 klasse A (skriving, lister)', included: 1e6, price: 4.50, unit: 1e6, kind: 'count' },
+    r2_class_b: { label: 'R2 klasse B (lesing)', included: 10e6, price: 0.36, unit: 1e6, kind: 'count' },
+    logs_ingest: { label: 'Logger (Workers Observability)', included: 50e9, price: 0.25, unit: 1e9, kind: 'bytes' },
+  },
+};
+
+/** Forslag til månedsbudsjett: planen og litt rom. Eieren velger beløpet (BUDGET_USD i wrangler.jsonc). */
+export const SUGGESTED_BUDGET = 10;
+/** «Hva om»-gangene for prognosen. */
+export const SCENARIOS = [1, 2, 5, 10];
+
+const DAY = 864e5;
+const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** Hvilken tjeneste en Worker, database eller bøtte hører til, ut fra navnet. */
+export function serviceOf(name) {
+  const n = String(name || '').toLowerCase();
+  if (n === 'hofstadnet-status' || n.startsWith('hofstadnet-status-')) return 'status';
+  if (n.startsWith('hofstadnet-airspace') || n === 'airspace') return 'airspace';
+  if (n === 'hofstadnet-web' || n.startsWith('hofstadnet-web-')) return 'web';
+  if (n === 'wx' || n.startsWith('wx-') || n.startsWith('hofstadnet-wx')) return 'wx';
+  if (n === 'flights' || n.startsWith('flights-') || n.startsWith('hofstadnet-flights')) return 'flights';
+  return 'other';
+}
+
+/** Kostnaden for én mengde i en måned: bare det som er over det planen har med. */
+export function costOf(id, amount) {
+  const p = PRICES.items[id];
+  return round2((Math.max(0, num(amount) - p.included) / p.unit) * p.price);
+}
+
+/** Dager i kalendermåneden fram til i dag, og hvor mange som er igjen. */
+function month(now) {
+  const d = new Date(now), y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const len = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), today = d.getUTCDate();
+  return { days: Array.from({ length: today }, (_, i) => dayOf(Date.UTC(y, m, i + 1))), left: len - today, length: len };
+}
+
+/**
+ * Bruken per type og tjeneste: hittil i måneden og anslag for hele måneden (snittet av de siste 7 dagene for resten).
+ * Lagring er det som ligger nå. Gir { [type]: { used, projected, by: { [tjeneste]: { used, projected } } } }.
+ */
+export function amounts(usage, now = Date.now()) {
+  const { days, left } = month(now);
+  const last7 = Array.from({ length: 7 }, (_, i) => dayOf(now - (7 - i) * DAY));
+  const sum = (series, list) => list.reduce((t, d) => t + num(series?.[d]), 0);
+  const out = {};
+  const add = (id, svc, series) => {
+    const used = sum(series, days), projected = used + (sum(series, last7) / 7) * left;
+    const o = (out[id] ??= { used: 0, projected: 0, by: {} });
+    const b = (o.by[svc] ??= { used: 0, projected: 0 });
+    o.used += used; o.projected += projected; b.used += used; b.projected += projected;
+  };
+  const stock = (id, svc, bytes) => {
+    const o = (out[id] ??= { used: 0, projected: 0, by: {} });
+    const b = (o.by[svc] ??= { used: 0, projected: 0 });
+    o.used += num(bytes); o.projected += num(bytes); b.used += num(bytes); b.projected += num(bytes);
+  };
+  for (const [name, w] of Object.entries(usage?.workers || {})) {
+    add('workers_requests', serviceOf(name), w.requests);
+    add('workers_cpu', serviceOf(name), w.cpu_ms);
+  }
+  for (const [name, d] of Object.entries(usage?.d1 || {})) {
+    add('d1_rows_read', serviceOf(name), d.read);
+    add('d1_rows_written', serviceOf(name), d.written);
+    stock('d1_storage', serviceOf(name), d.bytes);
+  }
+  for (const [name, b] of Object.entries(usage?.r2 || {})) {
+    const latest = Object.keys(b.bytes || {}).sort().at(-1);
+    stock('r2_storage', serviceOf(name), latest ? b.bytes[latest] : 0);
+  }
+  // R2-kallene er ikke per bøtte i tallene vi henter, så de føres samlet
+  if (usage?.r2ops) { add('r2_class_a', 'other', usage.r2ops.a); add('r2_class_b', 'other', usage.r2ops.b); }
+  for (const [name, l] of Object.entries(usage?.logs || {})) add('logs_ingest', serviceOf(name), l.bytes);
+  for (const id of Object.keys(PRICES.items)) out[id] ??= { used: 0, projected: 0, by: {} };
+  return out;
+}
+
+/** Kostnaden fordelt på tjenestene etter andelen av bruken (det over planen deles i samme forhold). */
+function split(total, a, key) {
+  const by = {};
+  const all = Object.values(a.by).reduce((t, x) => t + x[key], 0);
+  for (const [svc, x] of Object.entries(a.by)) by[svc] = all ? round2(total * (x[key] / all)) : 0;
+  return by;
+}
+
+/**
+ * Hele kostnadsbildet: per type (bruk, med i planen, kostnad hittil og anslag), per tjeneste, totalt med planen,
+ * «hva om» med 2, 5 og 10 ganger så mye bruk, og budsjettet.
+ */
+export function costs(usage, { now = Date.now(), budget = null } = {}) {
+  if (!usage) return null;
+  const a = amounts(usage, now);
+  const items = Object.entries(PRICES.items).map(([id, p]) => {
+    const x = a[id];
+    const used = costOf(id, x.used), projected = costOf(id, x.projected);
+    // Hvor mange ganger dagens anslag før grensen i planen nås
+    const headroom = x.projected > 0 ? p.included / x.projected : null;
+    return {
+      id, label: p.label, kind: p.kind, included: p.included, used_amount: x.used, projected_amount: x.projected,
+      share: p.included ? x.projected / p.included : null, headroom,
+      cost_used: used, cost_projected: projected, by: split(projected, x, 'projected'), usage_by: Object.fromEntries(Object.entries(x.by).map(([k, v]) => [k, v.projected])),
+    };
+  });
+  const sumBy = {};
+  for (const it of items) for (const [svc, v] of Object.entries(it.by)) sumBy[svc] = round2((sumBy[svc] || 0) + v);
+  const usageCost = round2(items.reduce((t, x) => t + x.cost_projected, 0));
+  const usedCost = round2(items.reduce((t, x) => t + x.cost_used, 0));
+  const scenarios = SCENARIOS.map((k) => {
+    const total = round2(PRICES.base + items.reduce((t, x) => t + costOf(x.id, x.projected_amount * k), 0));
+    return { factor: k, total, over: items.filter((x) => x.projected_amount * k > x.included).map((x) => x.id) };
+  });
+  const total = round2(PRICES.base + usageCost);
+  const b = Number.isFinite(budget) && budget > 0 ? budget : null;
+  return {
+    at: new Date(usage.at || now).toISOString(), estimate: true, currency: PRICES.currency, prices_fetched: PRICES.fetched, plan: PRICES.plan,
+    base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios,
+    logs_missing: !usage.logs,
+    budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null },
+  };
+}
