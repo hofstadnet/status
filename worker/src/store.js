@@ -6,7 +6,7 @@
 // - probe_hour, probe_day: Workerens egne sjekker per time (8 dager) og per døgn (400 dager), src/probe.js.
 // - app_kv: det åpne sammendraget fra Upptime (src/upptime.js) og fra de egne sjekkene (probe_state, probes).
 
-import { shownState } from './contract.js';
+import { shownState, silentAfter, REPORT_EVERY_MS } from './contract.js';
 
 export const LOG_DAYS = 30;
 let ready = null;
@@ -39,8 +39,9 @@ export async function saveReport(db, snap, now = Date.now()) {
   ]);
 }
 
-/** Andel av tiden de siste timene der tjenesten meldte «ok», regnet fra loggen. Stille perioder teller som feil. */
-export function okShare(rows, from, to) {
+/** Andel av tiden de siste timene der tjenesten meldte «ok», regnet fra loggen. Stille perioder teller som feil.
+ * holdMs er hvor lenge en rapport gjelder (silentAfter i contract.js). */
+export function okShare(rows, from, to, holdMs = 15 * 60 * 1000) {
   if (to <= from) return null;
   let okMs = 0;
   const sorted = rows.filter((r) => r.received < to).sort((a, b) => a.received - b.received);
@@ -48,7 +49,7 @@ export function okShare(rows, from, to) {
     const r = sorted[i];
     const start = Math.max(r.received, from);
     // Hver rapport gjelder til neste, men høyst til den blir stille
-    const end = Math.min(sorted[i + 1]?.received ?? to, r.received + 15 * 60 * 1000, to);
+    const end = Math.min(sorted[i + 1]?.received ?? to, r.received + holdMs, to);
     if (end > start && r.state === 'ok') okMs += end - start;
   }
   return Math.round((okMs / (to - from)) * 1e4) / 1e4;
@@ -59,18 +60,20 @@ export async function reports(db, services, now = Date.now()) {
   await ensureSchema(db);
   const { results } = await db.prepare('SELECT service, received, state, body FROM reports').all();
   const since = now - 7 * 86400 * 1000;
-  const { results: log } = await db.prepare('SELECT service, received, state FROM report_log WHERE received >= ?1').bind(since - 15 * 60 * 1000).all();
+  const { results: log } = await db.prepare('SELECT service, received, state FROM report_log WHERE received >= ?1').bind(since - 2 * 3600 * 1000).all();
   return services.map((service) => {
     const r = results.find((x) => x.service === service);
     const mine = log.filter((x) => x.service === service);
     let body = null;
     try { body = r ? JSON.parse(r.body) : null; } catch { body = null; }
+    const hold = silentAfter(service);
     return {
       service,
-      shown: shownState(r?.received, r?.state, now),
+      shown: shownState(r?.received, r?.state, now, service),
+      every_ms: REPORT_EVERY_MS[service] || 5 * 60 * 1000,
       received: r ? new Date(r.received).toISOString() : null,
       report: body,
-      ok_share: { day: okShare(mine, now - 86400 * 1000, now), week: okShare(mine, since, now) },
+      ok_share: { day: okShare(mine, now - 86400 * 1000, now, hold), week: okShare(mine, since, now, hold) },
     };
   });
 }
@@ -81,7 +84,7 @@ export async function states(db, services, now = Date.now()) {
   const { results } = await db.prepare('SELECT service, received, state FROM reports').all();
   return Object.fromEntries(services.map((s) => {
     const r = results.find((x) => x.service === s);
-    return [s, shownState(r?.received, r?.state, now)];
+    return [s, shownState(r?.received, r?.state, now, s)];
   }));
 }
 

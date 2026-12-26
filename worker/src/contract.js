@@ -8,8 +8,16 @@
 export const SCHEMA = 'hofstadnet-status/1';
 /** Største snapshot som tas imot, målt som JSON. */
 export const MAX_BYTES = 48 * 1024;
-/** Uten ny rapport på så lang tid vises tjenesten som stille, altså feil. */
+/** Uten ny rapport på så lang tid vises en tjeneste som melder hvert 5. minutt som stille, altså feil. */
 export const SILENT_AFTER_MS = 15 * 60 * 1000;
+/** Hvor ofte hver tjeneste melder, når det ikke er hvert 5. minutt. Luftrom melder etter jobben hver time. */
+export const REPORT_EVERY_MS = { airspace: 60 * 60 * 1000 };
+/** Hvor lenge en rapport gjelder før tjenesten er stille: tre runder for de hyppige, ellers én runde og 15 minutter.
+ * Samme verdi brukes i visningen, i oppetiden og i varslene. */
+export function silentAfter(service) {
+  const every = REPORT_EVERY_MS[service];
+  return every ? every + SILENT_AFTER_MS : SILENT_AFTER_MS;
+}
 
 const STATES = ['ok', 'degraded', 'down'];
 const JOB_STATES = ['ok', 'failed', 'late', 'never'];
@@ -121,7 +129,7 @@ export function cleanDetail(d) {
 }
 
 /** Tilstanden som vises: tjenestens egen, eller «silent» når rapporten er for gammel eller mangler. */
-export function shownState(received, state, now = Date.now()) {
-  if (!received || now - received > SILENT_AFTER_MS) return 'silent';
+export function shownState(received, state, now = Date.now(), service = null) {
+  if (!received || now - received > silentAfter(service)) return 'silent';
   return STATES.includes(state) ? state : 'down';
 }

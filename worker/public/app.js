@@ -81,6 +81,12 @@ function groupCard(g) {
   head.append(title, badge(g.level === 'up' ? 'up' : g.level));
   card.append(head);
 
+  // Tre ting hver for seg: om adressene svarer, om tjenesten selv melder at den virker, og (bak innloggingen) om
+  // dataene er ferske
+  const reach = el('p', 'health', 'Svarer: ');
+  reach.append(badge(g.reach === 'up' ? 'up' : g.reach, true, g.last_known ? `ukjent, sist ${(LEVEL[g.last_known] || LEVEL.unknown)[1].toLowerCase()}` : undefined));
+  card.append(reach);
+  if (g.disagree) card.append(el('p', 'quiet', 'Sjekken herfra og sjekken utenfra er uenige. Se adressene under.'));
   if (g.health) {
     const p = el('p', 'health', 'Drift: ');
     p.append(badge(g.health === 'ok' ? 'ok' : g.health, true, g.health === 'ok' ? 'i orden' : g.health === 'silent' ? 'stille' : 'problem'));
@@ -128,7 +134,9 @@ async function showOverview() {
   hero.querySelector('.sym').textContent = (LEVEL[s.overall] || LEVEL.unknown)[0];
   $('#hero-text').textContent = HERO[s.overall] || HERO.unknown;
   const bad = s.groups.filter((g) => g.level !== 'up').map((g) => g.name);
-  $('#hero-sub').textContent = bad.length ? `Gjelder ${bad.join(', ')}.` : `${s.groups.length} tjenester sjekket.`;
+  $('#hero-sub').textContent = s.last_known
+    ? `Ingen ferske sjekker. Siste kjente status: ${(LEVEL[s.last_known] || LEVEL.unknown)[1].toLowerCase()}.`
+    : bad.length ? `Gjelder ${bad.join(', ')}.` : `${s.groups.length} tjenester sjekket.`;
   $('#groups').replaceChildren(...s.groups.map(groupCard));
   const items = s.incidents.length ? s.incidents.map(incidentRow) : [el('li', 'quiet', 'Ingen hendelser.')];
   $('#incidents').replaceChildren(...items);
@@ -446,7 +454,7 @@ function serviceCard(s) {
   const head = el('div', 'card-head');
   const title = el('div', 'card-title');
   title.append(el('h2', 'name', svcName(s.service)),
-    el('span', 'meta', s.received ? `Meldt ${ago(s.received)}${r?.version ? ` · versjon ${r.version}` : ''}` : 'Har aldri meldt'));
+    el('span', 'meta', s.received ? `Meldt ${ago(s.received)}, melder ${s.every_ms >= 3600 * 1000 ? 'hver time' : 'hvert 5. minutt'}${r?.version ? ` · versjon ${r.version}` : ''}` : 'Har aldri meldt'));
   head.append(title, badge(s.shown));
   card.append(head);
   if (!r) return card;
@@ -462,10 +470,12 @@ function serviceCard(s) {
   const a = r.api_24h || {};
   const slo = r.slo_28d || {};
   const share = (v) => (v == null ? '–' : pct(v * 100, 2));
-  card.append(table([['API siste 24 t'], ['', 'num']], [
-    [{ text: 'Kall' }, { text: a.requests == null ? '–' : nf(0).format(a.requests), cls: 'num' }],
-    [{ text: 'Feil' }, { text: a.errors == null ? '–' : nf(0).format(a.errors), cls: 'num' }],
-    [{ text: 'Trege' }, { text: a.slow == null ? '–' : nf(0).format(a.slow), cls: 'num' }],
+  // api_24h er i dag og i går etter UTC-døgn (fra 24 til 48 timer), så overskriften sier det. Uten tall: ikke målt.
+  const num = (v) => (v == null ? 'ikke målt' : nf(0).format(v));
+  card.append(table([['API i dag og i går (UTC)'], ['', 'num']], [
+    [{ text: 'Kall' }, { text: num(a.requests), cls: 'num' }],
+    [{ text: 'Feil' }, { text: num(a.errors), cls: 'num' }],
+    [{ text: 'Trege' }, { text: num(a.slow), cls: 'num' }],
     [{ text: 'Snittid' }, { text: msText(a.avg_ms), cls: 'num' }],
     [{ text: 'Mål 28 d: tilgjengelig' }, { text: share(slo.availability), cls: 'num' }],
     [{ text: 'Mål 28 d: raske svar' }, { text: share(slo.latency), cls: 'num' }],

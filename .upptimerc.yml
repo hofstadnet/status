@@ -64,9 +64,13 @@ status-website:
     .live-status article.link.graph.graph {
     background-image: linear-gradient(color-mix(in srgb, var(--card-background-color) 75%, transparent) 0 0), var(--background);
     background-size: auto, contain; }
+  # Upptime legger ikke baseUrl foran lenkene i menyen, så «Status» har hele adressen til reservesiden
+  # (worker/tests/unit/probe.test.mjs sjekker det)
   navbar:
     - title: Status
-      href: /
+      href: https://hofstadnet.github.io/status/
+    - title: status.hofstad.net
+      href: https://status.hofstad.net/
     - title: hofstad.net
       href: https://hofstad.net/
     - title: GitHub

@@ -10,6 +10,7 @@ export const UPPTIME_STALE_MS = 12 * 3600 * 1000;
 /** Hvor gammel Workerens egen henting fra GitHub kan være (den går hvert 10. minutt). */
 export const FETCH_STALE_MS = 60 * 60 * 1000;
 
+const REACH_KNOWN = new Set(['up', 'degraded', 'down']);
 const worst = (list) => (list.includes('down') ? 'down' : list.includes('degraded') ? 'degraded' : list.includes('up') ? 'up' : 'unknown');
 
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return null; } };
@@ -31,6 +32,11 @@ function mergeChecks(g, upChecks, probes, fresh) {
  * tilstandene fra rapportene. */
 export function openSummary(upptime, states, { now = Date.now(), reserveUrl, probes = null } = {}) {
   const fresh = !!probes && now - probes.at <= PROBE_STALE_MS;
+  const lastCheck = upptime?.value?.last_run || null;
+  const upStale = !upptime || now - upptime.at > FETCH_STALE_MS || !lastCheck || now - Date.parse(lastCheck) > UPPTIME_STALE_MS;
+  // Uten ferske sjekker fra noen av de to kildene vet vi ikke om sidene svarer nå. Da er nivået «ukjent», og det
+  // siste vi visste står i last_known.
+  const evidence = fresh || !upStale;
   const groups = (upptime?.value?.groups || GROUPS.map((g) => ({ ...g, checks: null }))).map((g0) => {
     const g = { ...g0, checks: mergeChecks(g0, g0.checks, probes?.value, fresh) };
     const health = g.service ? (states[g.service] || 'silent') : null;
@@ -39,13 +45,16 @@ export function openSummary(upptime, states, { now = Date.now(), reserveUrl, pro
     let level = reach === 'down' ? 'down' : reach === 'degraded' ? 'degraded' : 'up';
     if (level === 'up' && health && health !== 'ok') level = health === 'down' ? 'down' : 'degraded';
     if (reach === 'unknown' && !health) level = 'unknown';
-    return { id: g.id, name: g.name, url: g.url, level, reach, health, checks: g.checks };
+    // Avvik: Workerens sjekk og sjekken utenfra (når den er fersk) sier noe forskjellig om samme adresse
+    const disagree = !upStale && g.checks.some((c) => c.outside && REACH_KNOWN.has(c.status) && REACH_KNOWN.has(c.outside.status) && c.status !== c.outside.status);
+    return { id: g.id, name: g.name, url: g.url, level: evidence ? level : 'unknown', last_known: evidence ? null : level, reach: evidence ? reach : 'unknown', health, disagree, checks: g.checks };
   });
-  const levels = groups.map((g) => g.level);
-  const lastCheck = upptime?.value?.last_run || null;
+  const overallOf = (levels) => (levels.includes('down') ? 'down' : levels.includes('degraded') ? 'degraded' : levels.includes('unknown') ? 'unknown' : 'up');
+  const known = overallOf(groups.map((g) => g.last_known || g.level));
   return {
     generated: new Date(now).toISOString(),
-    overall: levels.includes('down') ? 'down' : levels.includes('degraded') ? 'degraded' : levels.includes('unknown') ? 'unknown' : 'up',
+    overall: evidence ? overallOf(groups.map((g) => g.level)) : 'unknown',
+    last_known: evidence ? null : known,
     probes: {
       last: probes ? new Date(probes.at).toISOString() : null,
       stale: !fresh,
@@ -53,7 +62,7 @@ export function openSummary(upptime, states, { now = Date.now(), reserveUrl, pro
     upptime: {
       fetched: upptime ? new Date(upptime.at).toISOString() : null,
       last_check: lastCheck,
-      stale: !upptime || now - upptime.at > FETCH_STALE_MS || !lastCheck || now - Date.parse(lastCheck) > UPPTIME_STALE_MS,
+      stale: upStale,
       reserve_url: reserveUrl || null,
     },
     groups,
