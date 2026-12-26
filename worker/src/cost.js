@@ -15,6 +15,8 @@ export const PRICES = {
     'https://developers.cloudflare.com/r2/pricing/',
     'https://developers.cloudflare.com/workers/observability/pricing/',
   ],
+  /** Kursen til kronebeløpene: Norges Banks midtkurs for USD, med datoen den gjelder for. */
+  nok: { rate: 9.9504, date: '2026-12-23', source: 'Norges Bank' },
   /** Fast pris per måned for planen. */
   base: 5,
   /** Per type: det planen har med per måned, og prisen per enhet over det. unit er enheten prisen gjelder. */
@@ -34,8 +36,9 @@ export const PRICES = {
 
 /** Forslag til månedsbudsjett: planen og litt rom. Eieren velger beløpet (BUDGET_USD i wrangler.jsonc). */
 export const SUGGESTED_BUDGET = 10;
-/** «Hva om»-gangene for prognosen. */
-export const SCENARIOS = [1, 2, 5, 10];
+/** «Hva om»-gangene: hvor mye mer som kommer inn eller ligger lagret. */
+export const SCENARIOS = [2, 5, 10];
+const MONTH_DAYS = 30.4;
 
 const DAY = 864e5;
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
@@ -112,6 +115,23 @@ export function amounts(usage, now = Date.now()) {
   return out;
 }
 
+/**
+ * En hel måned i fast drift: for strømmene medianen per døgn de siste 14 dagene (bare dager med tall) ganger en måned,
+ * og for lagringen det som ligger nå. Gir { [type]: mengde }.
+ */
+export function steadyMonth(usage, now = Date.now()) {
+  const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
+  const med = (l) => { const x = [...l].sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
+  const level = (series) => med(last14.filter((k) => series && k in series).map((k) => num(series[k]))) * MONTH_DAYS;
+  const out = Object.fromEntries(Object.keys(PRICES.items).map((id) => [id, 0]));
+  for (const w of Object.values(usage?.workers || {})) { out.workers_requests += level(w.requests); out.workers_cpu += level(w.cpu_ms); }
+  for (const d of Object.values(usage?.d1 || {})) { out.d1_rows_read += level(d.read); out.d1_rows_written += level(d.written); out.d1_storage += num(d.bytes); }
+  for (const b of Object.values(usage?.r2 || {})) { const latest = Object.keys(b.bytes || {}).sort().at(-1); out.r2_storage += latest ? num(b.bytes[latest]) : 0; }
+  if (usage?.r2ops) { out.r2_class_a += level(usage.r2ops.a); out.r2_class_b += level(usage.r2ops.b); }
+  for (const l of Object.values(usage?.logs || {})) out.logs_ingest += level(l.bytes);
+  return out;
+}
+
 /** Kostnaden fordelt på tjenestene etter andelen av bruken (det over planen deles i samme forhold). */
 function split(total, a, key) {
   const by = {};
@@ -142,22 +162,33 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   for (const it of items) for (const [svc, v] of Object.entries(it.by)) sumBy[svc] = round2((sumBy[svc] || 0) + v);
   const usageCost = round2(items.reduce((t, x) => t + x.cost_projected, 0));
   const usedCost = round2(items.reduce((t, x) => t + x.cost_used, 0));
-  const scenarios = SCENARIOS.map((k) => {
-    const total = round2(PRICES.base + items.reduce((t, x) => t + costOf(x.id, x.projected_amount * k, now), 0));
-    return { factor: k, total, over: items.filter((x) => x.projected_amount * k > x.included).map((x) => x.id) };
-  });
+  // «Hva om» regnes av en hel måned i fast drift (steadyMonth), ikke av anslaget for denne måneden, som kan ha med
+  // engangsjobber og dager før innhentingen startet. Lagret og innkommende data skilles: lagring er billig, men alt som
+  // kommer inn, gir skrevne rader og kall.
+  const base = steadyMonth(usage, now);
+  const monthCost = (amounts) => round2(PRICES.base + Object.entries(amounts).reduce((t, [id, v]) => t + costOf(id, v, now), 0));
+  const baseTotal = monthCost(base);
+  const scale = (k, which) => Object.fromEntries(Object.entries(base).map(([id, v]) => [id, (which === 'all' || (which === 'stored') === !!PRICES.items[id].stock) ? v * k : v]));
+  const scenarios = [{ factor: 1, what: 'now', total: baseTotal, increase: 0, over: Object.entries(base).filter(([id, v]) => v > PRICES.items[id].included).map(([id]) => id) }];
+  for (const what of ['stored', 'incoming', 'all']) {
+    for (const k of SCENARIOS) {
+      const a = scale(k, what), total = monthCost(a);
+      scenarios.push({ factor: k, what, total, increase: round2(total - baseTotal), over: Object.entries(a).filter(([id, v]) => v > PRICES.items[id].included).map(([id]) => id) });
+    }
+  }
   const total = round2(PRICES.base + usageCost);
   // Skrevne rader i fast drift (medianen per database de siste 14 dagene, for en hel måned) og engangsjobber (resten,
   // som henting bakover). Det er den faste delen som avgjør kostnaden på sikt.
   const len = month(now).length;
   const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
   const med = (l) => { const x = [...l].sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
-  const steadyRows = Object.values(usage.d1 || {}).reduce((t, d) => t + med(last14.map((k) => num(d.written?.[k]))) * len, 0);
+  const steadyRows = Object.values(usage.d1 || {}).reduce((t, d) => t + med(last14.filter((k) => d.written && k in d.written).map((k) => num(d.written[k]))) * len, 0);
   const wrote = a.d1_rows_written.projected;
   const steady = { rows: Math.round(steadyRows), cost: costOf('d1_rows_written', steadyRows, now), one_off_rows: Math.round(Math.max(0, wrote - steadyRows)), share: PRICES.items.d1_rows_written.included ? steadyRows / PRICES.items.d1_rows_written.included : null };
   const b = Number.isFinite(budget) && budget > 0 ? budget : null;
   return {
     at: new Date(usage.at || now).toISOString(), estimate: true, currency: PRICES.currency, prices_fetched: PRICES.fetched, plan: PRICES.plan,
+    nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal },
     base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
     logs_missing: !usage.logs,
     budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null },
