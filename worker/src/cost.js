@@ -34,6 +34,46 @@ export const PRICES = {
   },
 };
 
+/**
+ * Andre løsninger for databasen, til sammenligningen i Kostnad. Formlene og prisene kommer fra vurderingen av kald
+ * lagring (26.12.2026). Alle beholder Workers Paid (base). W = skrevne mill. per måned, R = leste mill. per måned,
+ * Sd = GB i databasen, Sr = GB i R2, f = ganger dagens bruk. Egen server er ikke med: driftsarbeid kan ikke regnes som
+ * en formel.
+ */
+export const ALTERNATIVES = {
+  fetched: '2026-12-26',
+  list: [
+    { id: 'cloudflare', label: 'Cloudflare (i dag)', source: 'https://developers.cloudflare.com/d1/platform/pricing/',
+      cost: ({ W, R, Sd, Sr }, at) => 1.00 * Math.max(0, W - 50) + 0.001 * Math.max(0, R - 25000) + 0.75 * Math.max(0, Sd - 5) + priceOf('r2_storage', at) * Math.max(0, Sr - 10) },
+    { id: 'neon', label: 'Neon (Postgres)', source: 'https://neon.com/pricing',
+      // Alltid på (innsamleren skriver hvert minutt). Større maskin når bruken vokser. Ingen pris per rad.
+      cost: ({ Sd }, at, f) => 0.106 * 730 * (f <= 2 ? 0.25 : f <= 5 ? 0.5 : 1) + 0.35 * Sd },
+    { id: 'turso', label: 'Turso', source: 'https://turso.tech/pricing',
+      cost: ({ W, R, Sd }) => Math.min(
+        5.99 + 1.00 * Math.max(0, W - 25) + 1.00 * Math.max(0, R - 2500) / 1000 + 0.75 * Math.max(0, Sd - 9),
+        29 + 0.80 * Math.max(0, W - 100) + 0.80 * Math.max(0, R - 100000) / 1000 + 0.50 * Math.max(0, Sd - 24)) },
+  ],
+};
+/** Prisene regnes som gamle etter så mange dager, og fanen sier fra. */
+export const PRICE_MAX_AGE_DAYS = 90;
+export const COMPARE_FACTORS = [1, 2, 5, 10];
+
+/** Sammenligningen: kostnad per måned med planen for hver løsning ved 1, 2, 5 og 10 ganger fast drift, og hvor et bytte lønner seg. */
+export function compare(steady, now = Date.now()) {
+  const base = { W: num(steady?.d1_rows_written) / 1e6, R: num(steady?.d1_rows_read) / 1e6, Sd: num(steady?.d1_storage) / 1e9, Sr: num(steady?.r2_storage) / 1e9 };
+  const at = (f) => Object.fromEntries(ALTERNATIVES.list.map((a) => [a.id, round2(PRICES.base + a.cost({ W: base.W * f, R: base.R * f, Sd: base.Sd * f, Sr: base.Sr * f }, now, f))]));
+  const rows = COMPARE_FACTORS.map((f) => ({ factor: f, costs: at(f) }));
+  // Første f (med en tidels presisjon, opp til 50) der en annen løsning er billigere enn Cloudflare
+  let breakeven = null;
+  for (let f = 1; f <= 50 && !breakeven; f = Math.round((f + 0.1) * 10) / 10) {
+    const c = at(f), best = Object.entries(c).filter(([id]) => id !== 'cloudflare').sort((a, b) => a[1] - b[1])[0];
+    if (best && best[1] < c.cloudflare) breakeven = { factor: f, alternative: best[0], cloudflare: c.cloudflare, cost: best[1] };
+  }
+  const age = Math.floor((now - Date.parse(ALTERNATIVES.fetched)) / 864e5);
+  return { basis: { written_m: round2(base.W), read_m: round2(base.R), d1_gb: round2(base.Sd), r2_gb: round2(base.Sr) }, rows, breakeven,
+    alternatives: ALTERNATIVES.list.map(({ id, label, source }) => ({ id, label, source })), fetched: ALTERNATIVES.fetched, age_days: age, stale: age > PRICE_MAX_AGE_DAYS };
+}
+
 /** Forslag til månedsbudsjett: planen og litt rom. Eieren velger beløpet (BUDGET_USD i wrangler.jsonc). */
 export const SUGGESTED_BUDGET = 10;
 /** «Hva om»-gangene: hvor mye mer som kommer inn eller ligger lagret. */
@@ -132,6 +172,17 @@ export function steadyMonth(usage, now = Date.now()) {
   return out;
 }
 
+/**
+ * Databasene med færre enn 7 dager med skrevne rader de siste 14: fast drift for dem bygger på få dager, og kan ha med
+ * henting bakover. Avansert sier fra, så tallene ikke leses som sikre.
+ */
+export function shortHistory(usage, now = Date.now()) {
+  const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
+  return Object.entries(usage?.d1 || {}).map(([name, d]) => ({ name, days: last14.filter((k) => d.written && k in d.written).length, rows: med14(d.written, last14) }))
+    .filter((x) => x.days < 7 && x.rows > 1e5).map(({ name, days }) => ({ name, days }));
+}
+const med14 = (series, days) => { const x = days.filter((k) => series && k in series).map((k) => num(series[k])).sort((a, b) => a - b), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
+
 /** Kostnaden fordelt på tjenestene etter andelen av bruken (det over planen deles i samme forhold). */
 function split(total, a, key) {
   const by = {};
@@ -188,7 +239,8 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const b = Number.isFinite(budget) && budget > 0 ? budget : null;
   return {
     at: new Date(usage.at || now).toISOString(), estimate: true, currency: PRICES.currency, prices_fetched: PRICES.fetched, plan: PRICES.plan,
-    nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal },
+    nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal, short: shortHistory(usage, now) }, compare: compare(base, now),
+    prices_age_days: Math.floor((now - Date.parse(PRICES.fetched)) / 864e5), prices_stale: (now - Date.parse(PRICES.fetched)) / 864e5 > PRICE_MAX_AGE_DAYS,
     base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
     logs_missing: !usage.logs,
     budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null },

@@ -84,3 +84,23 @@ test('dager uten tall teller ikke som null i fast drift', () => {
   const usage = { at: now, d1: { wx: { bytes: 0, written: { [day(1)]: 2e6, [day(2)]: 2e6 }, read: {} } }, workers: {}, r2: {}, r2ops: null, logs: {} };
   assert.equal(costs(usage, { now }).steady_writes.rows, 2e6 * 31);
 });
+
+test('sammenligningen med andre løsninger følger formlene og finner hvor et bytte lønner seg', async () => {
+  const { compare } = await import('../../src/cost.js');
+  // Grunnlaget fra vurderingen: W 30 mill., R 8000 mill., 2 GB i D1, 10 GB i R2
+  const c = compare({ d1_rows_written: 30e6, d1_rows_read: 8000e6, d1_storage: 2e9, r2_storage: 10e9 }, Date.parse('2026-12-26T12:00:00Z'));
+  const row = (f) => c.rows.find((x) => x.factor === f).costs;
+  assert.equal(row(1).cloudflare, 5);
+  assert.equal(row(2).cloudflare, 15.15);
+  assert.equal(Math.round(row(1).neon), 25);
+  assert.equal(Math.round(row(1).turso), 21); // 5 + 5,99 + 5 (skrevne over 25 mill.) + 5,5 (leste over 2,5 mrd.)
+  assert.ok(row(10).neon < row(10).cloudflare);
+  assert.ok(c.breakeven && c.breakeven.factor > 1 && c.breakeven.factor < 5, JSON.stringify(c.breakeven));
+  assert.equal(c.stale, false);
+  assert.equal(compare({}, Date.parse('2027-06-01')).stale, true);
+});
+
+test('databaser med få dager med tall merkes, så fast drift ikke leses som sikker', () => {
+  const usage = { at: now, d1: { ny: { bytes: 0, written: { [day(1)]: 3e6, [day(2)]: 3e6 }, read: {} }, gammel: { bytes: 0, written: per(1e6), read: {} } }, workers: {}, r2: {}, r2ops: null, logs: {} };
+  assert.deepEqual(costs(usage, { now }).steady_month.short, [{ name: 'ny', days: 2 }]);
+});

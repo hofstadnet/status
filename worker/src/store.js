@@ -10,29 +10,31 @@ import { shownState, silentAfter, REPORT_EVERY_MS } from './contract.js';
 import { reasons, reasonText } from './reason.js';
 
 export const LOG_DAYS = 30;
-let ready = null;
+// Bare at sjekken er ferdig, holdes i isolatet. Et delt løfte kan henge eller feile og stoppe alle kall til neste
+// publisering; nå prøver neste kall på nytt. To kall kan da sjekke samtidig, så addColumn tåler at kolonnen alt finnes.
+let done = false;
 
 async function addColumn(db, table, column, type) {
   const { results } = await db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!results.some((c) => c.name === column)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).run();
+  if (results.some((c) => c.name === column)) return;
+  try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; }
 }
 
-export function ensureSchema(db) {
-  ready ??= (async () => {
-    await db.batch([
-      db.prepare('CREATE TABLE IF NOT EXISTS reports (service TEXT PRIMARY KEY, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL)'),
-      db.prepare('CREATE TABLE IF NOT EXISTS report_log (service TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (service, received))'),
-      db.prepare('CREATE TABLE IF NOT EXISTS probe_hour (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
-      db.prepare('CREATE TABLE IF NOT EXISTS probe_day (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
-      db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
-      // Det som utløper (src/expiry.js). Fasit for lista, så den er med i sikkerhetskopien.
-      db.prepare('CREATE TABLE IF NOT EXISTS expiry (id TEXT PRIMARY KEY, name TEXT NOT NULL, used_by TEXT, renew TEXT, expires TEXT, notify_days INTEGER NOT NULL DEFAULT 45, note TEXT, updated INTEGER NOT NULL, notified INTEGER)'),
-    ]);
-    await addColumn(db, 'reports', 'version', 'TEXT');
-    // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
-    await addColumn(db, 'report_log', 'reason', 'TEXT');
-  })().catch((e) => { ready = null; throw e; });
-  return ready;
+export async function ensureSchema(db) {
+  if (done) return;
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS reports (service TEXT PRIMARY KEY, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS report_log (service TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY (service, received))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS probe_hour (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS probe_day (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
+    // Det som utløper (src/expiry.js). Fasit for lista.
+    db.prepare('CREATE TABLE IF NOT EXISTS expiry (id TEXT PRIMARY KEY, name TEXT NOT NULL, used_by TEXT, renew TEXT, expires TEXT, notify_days INTEGER NOT NULL DEFAULT 45, note TEXT, updated INTEGER NOT NULL, notified INTEGER)'),
+  ]);
+  await addColumn(db, 'reports', 'version', 'TEXT');
+  // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
+  await addColumn(db, 'report_log', 'reason', 'TEXT');
+  done = true;
 }
 
 export async function saveReport(db, snap, now = Date.now()) {
