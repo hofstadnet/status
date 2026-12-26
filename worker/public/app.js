@@ -844,12 +844,7 @@ function tracePanel() {
 
 // ---- API og MCP med token (src/tokenapi.js) ----
 
-async function sendJson(url, method, body) {
-  const r = await fetch(url, { method, cache: 'no-store', headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), traceparent: traceparent() }, body: body ? JSON.stringify(body) : undefined });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.error || `HTTP ${r.status}`); e.status = r.status; throw e; }
-  return data;
-}
+// Skriving til API-et: sendJson står over, under Avhengigheter.
 
 function tokenPanel() {
   const w = el('div', 'tokens');
