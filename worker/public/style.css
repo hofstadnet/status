@@ -332,3 +332,6 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .token-value { word-break: break-all; font: 14px var(--mono); }
 .token-config { margin: 0; max-width: 100%; overflow-x: auto; font: 13px/1.4 var(--mono); background: var(--surface); padding: 10px; border-radius: 10px; }
 .tokens .mono { font-family: var(--mono); }
+/* Nivåmerket fra Konto (konto/shell/chip.js) */
+.hn-konto-slot{display:inline-flex;align-items:center;margin-right:8px}
+.hn-konto-slot[hidden]{display:none}
