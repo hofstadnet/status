@@ -96,6 +96,10 @@ airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på s
 
 ### Avansert
 
+Avansert har underfaner med egne adresser, som alltid står under toppfeltet: Oversikt (`#/avansert`), Jobber
+(`#/avansert/jobber`), Målinger (`#/avansert/malinger`), Metning, Avhengigheter og Logg. Bytte av fane henter ikke
+tallene på nytt.
+
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste.
 - **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først.
 - **Grafer:** svartid per time for hver adresse siste 7 dager (den egne sjekken, `probe_hour`), og per tjeneste kall,

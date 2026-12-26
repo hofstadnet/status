@@ -249,3 +249,15 @@ footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: va
 .trace-form input { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); padding: 0 10px; font: 14px var(--mono); width: 22ch; }
 .trace-form .btn { min-height: 40px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 14px; font: inherit; font-weight: 600; cursor: pointer; align-self: flex-end; }
 .trace-form .btn:hover { border-color: var(--link); }
+
+/* Underfaner i Avansert: alltid synlige under toppfeltet, og kan rulles sidelengs på mobil */
+.tabs { position: sticky; top: 70px; z-index: 900; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -4px 14px; padding: 8px 4px; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; color: var(--soft);
+  font-size: 15px; text-decoration: none; white-space: nowrap; flex: none; }
+.tabs a:hover { color: var(--ink); background: var(--hover); }
+.tabs a[aria-current="page"] { color: var(--ink); background: var(--surface-3); font-weight: 600; }
+.tabs a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.tab > h2:first-child { margin-top: 4px; }
+@media (max-width: 640px) { .tabs a { padding: 0 11px; font-size: 14.5px; } }
