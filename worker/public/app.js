@@ -500,19 +500,40 @@ function usagePanel(u, missing) {
   const box = el('div', 'usage');
   if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
   if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
-  const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : countText(v));
+  const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : it.unit === 'ms' ? `${countText(v)} ms` : countText(v));
+  const shareOf = (it) => (it.projected ?? it.used) / it.limit;
+  const top = [...u.items].sort((a, b) => shareOf(b) - shareOf(a))[0];
+  if (top) box.append(el('p', 'lead-line', `Nærmest grensen: ${top.label.charAt(0).toLowerCase() + top.label.slice(1)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? 'ved månedsslutt' : 'nå'}.`));
+  let last = null;
   const rows = u.items.map((it) => {
     const shareUsed = it.used / it.limit, shareProj = it.projected == null ? null : it.projected / it.limit;
     const lvl = shareLevel(shareProj ?? shareUsed);
     const cell = el('div', 'meter-cell');
     cell.append(meter(shareUsed, shareProj));
     const note = [it.what ? `(${it.what})` : '', it.forecast ? forecastText(it.forecast) : ''].filter(Boolean).join(' ');
-    return [{ text: it.label + (it.per === 'month' ? ' denne måneden' : '') }, { node: cell },
-      { text: fmt(it, it.used), cls: 'num' }, { text: it.projected == null ? '–' : fmt(it, it.projected), cls: 'num' },
-      { text: fmt(it, it.limit), cls: 'num' }, { node: badge(lvl, true, pct((shareProj ?? shareUsed) * 100, 0)) }, { text: note }];
+    const svc = it.service !== last ? it.service : '';
+    last = it.service;
+    return [{ text: svc, cls: 'svc-name m-hide' }, { text: it.label }, { node: cell, cls: 'm-hide' },
+      { text: fmt(it, it.used), cls: 'num m-hide' }, { text: it.projected == null ? '–' : fmt(it, it.projected), cls: 'num m-hide' },
+      { text: fmt(it, it.limit), cls: 'num' }, { node: badge(lvl, true, pct((shareProj ?? shareUsed) * 100, 0)) }, { text: note, cls: 'm-hide' }];
   });
-  box.append(table([['Grense'], ['Brukt og anslått'], ['Brukt', 'num'], ['Anslag ved månedsslutt', 'num'], ['Med i planen', 'num'], ['Andel'], ['Merknad']], rows));
+  // På mobil vises bare grensen, det planen har med og andelen (av anslaget), så andelen ikke havner utenfor skjermen
+  box.append(table([['Tjeneste', 'm-hide'], ['Grense'], ['Brukt og anslått', 'm-hide'], ['Brukt hittil', 'num m-hide'], ['Anslag ved månedsslutt', 'num m-hide'], ['Med i planen', 'num'], ['Andel'], ['Merknad', 'm-hide']], rows));
   box.append(el('p', 'quiet', `Anslaget legger snittet for de siste 7 dagene til resten av måneden (${u.month_days_left} dager igjen). Faktureringen følger abonnementsdatoen, så det er omtrentlig. Hentet ${when(u.at)}.`));
+
+  // Det som ikke hentes automatisk: grensen, et anslag der vi har et, og hva som trengs
+  if (u.manual?.length) {
+    box.append(el('h3', null, 'Ikke hentet automatisk'));
+    const STATE = { estimate: ['unknown', 'Anslag'], free: ['up', 'Gratis'], info: ['up', 'Teller ikke'], missing: ['unknown', 'Mangler tilgang'] };
+    const t = table([['Tjeneste'], ['Hva'], ['Grense'], ['Bruk', 'num'], ['Andel'], ['Hva som trengs']], u.manual.map((m) => {
+      const [lvl, text] = STATE[m.state] || STATE.missing;
+      const share = m.share == null ? null : badge(shareLevel(m.share), true, `ca. ${pct(m.share * 100, 0)}`);
+      return [{ text: m.service, cls: 'svc-name' }, { text: m.label }, { text: m.limit }, { text: m.used == null ? '–' : (m.unit === 'bytes' ? bytesText(m.used) : countText(m.used)), cls: 'num' },
+        { node: share || badge(lvl, true, text) }, { text: m.need }];
+    }));
+    t.classList.add('manual');
+    box.append(t);
+  }
 
   // D1-skrivingene: fast drift (medianen per dag) og engangsjobber (det som er over), per database
   box.append(el('h3', null, 'Skrevne rader i D1 per database'));
