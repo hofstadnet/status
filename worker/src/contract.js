@@ -10,8 +10,8 @@ export const SCHEMA = 'hofstadnet-status/1';
 export const MAX_BYTES = 48 * 1024;
 /** Uten ny rapport på så lang tid vises en tjeneste som melder hvert 5. minutt som stille, altså feil. */
 export const SILENT_AFTER_MS = 15 * 60 * 1000;
-/** Hvor ofte hver tjeneste melder, når det ikke er hvert 5. minutt. Luftrom melder etter jobben hver time. */
-export const REPORT_EVERY_MS = { airspace: 60 * 60 * 1000 };
+/** Hvor ofte hver tjeneste melder, når det ikke er hvert 5. minutt. Luftrom melder etter jobben hver time, Konto hver time. */
+export const REPORT_EVERY_MS = { airspace: 60 * 60 * 1000, account: 60 * 60 * 1000 };
 /** Hvor lenge en rapport gjelder før tjenesten er stille: tre runder for de hyppige, ellers én runde og 15 minutter.
  * Samme verdi brukes i visningen, i oppetiden og i varslene. */
 export function silentAfter(service) {

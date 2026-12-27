@@ -96,8 +96,9 @@ alle tjenestene de siste 7 dagene (`src/lookup.js`, `/api/v1/trace/{id}`) og vis
 alvorsgrad, feiltype, rute og status. Det krever at `CF_ANALYTICS_TOKEN` har «Observability Read» (tokenet
 `status-analytics`).
 
-`service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx, flights og
-airspace (luftromstjenesten) skal ha binding-en. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
+`service` i rapporten er ikke bevist: alle Workere med binding til `StatusIngest` kan sende. Bare wx, flights,
+airspace (luftromstjenesten) og account (Konto, melder hver time) skal ha binding-en. Konto og Luftrom vises i Avansert,
+ikke i den åpne oversikten. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
 (wrangler.jsonc), gi den en binding `STATUS` til `hofstadnet-status` med entrypoint `StatusIngest`, og send
 `hofstadnet-status/1`, gjerne med `detail.jobs`. Før første rapport står den bare som «venter på første rapport».
 

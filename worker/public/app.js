@@ -153,7 +153,7 @@ async function showOverview() {
 
 // ---- Avansert ----
 
-const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom' };
+const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', account: 'Konto' };
 const svcName = (id) => SERVICE_NAME[id] || id;
 
 // ---- Grafer (SVG bygd med createElementNS, ingen HTML fra tekst) ----
@@ -528,7 +528,7 @@ function usagePanel(u, missing) {
 // Kronebeløpene bruker kursen fra kostnadstallene (Norges Bank, med dato), satt av costPanel
 let NOK = null;
 const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD${NOK ? ` (${nf(0).format(v * NOK.rate)} kr)` : ''}`);
-const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
+const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', account: 'Konto', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
 const amountText = (kind, v) => (kind === 'bytes' ? bytesText(v) : kind === 'ms' ? `${countText(v)} ms` : countText(v));
 
 function tabLink(tab, text) {
