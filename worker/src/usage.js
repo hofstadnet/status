@@ -9,19 +9,34 @@ const API = 'https://api.cloudflare.com/client/v4';
 const DAY = 864e5;
 
 /**
- * Det planen har med per måned (Workers Paid), slik Cloudflare oppga det 26.12.2026. Endres planen eller prisene, rettes
- * tallene her. D1 og R2 lagring er det som er med uten tillegg. D1 har også en grense på 10 GB per database.
+ * Grensene per tjeneste, slik leverandørene oppga dem 27.12.2026. Hos Cloudflare er det det Workers Paid har med per
+ * måned uten tillegg (D1 har også 10 GB per database), og 50 plasser i Access (gratis Zero Trust). Endres planen eller
+ * prisene, rettes tallene her og i src/cost.js. service grupperer radene i Bruk og kostnad.
+ * Kilder: developers.cloudflare.com/workers/platform/pricing/, /d1/platform/pricing/, /r2/pricing/,
+ * /observability/pricing/, cloudflare.com/plans/zero-trust-services/.
  */
 export const PLAN = {
-  workers_requests: { label: 'Kall til Workere', per: 'month', limit: 10e6 },
-  d1_rows_written: { label: 'Skrevne rader i D1', per: 'month', limit: 50e6 },
-  d1_rows_read: { label: 'Leste rader i D1', per: 'month', limit: 25e9 },
-  d1_storage: { label: 'Lagring i D1', per: 'now', limit: 5e9, unit: 'bytes' },
-  d1_db_max: { label: 'Største D1-database (grense 10 GB)', per: 'now', limit: 10e9, unit: 'bytes' },
-  r2_storage: { label: 'Lagring i R2', per: 'now', limit: 10e9, unit: 'bytes' },
-  r2_class_a: { label: 'R2-skrivinger og lister (klasse A)', per: 'month', limit: 1e6 },
-  r2_class_b: { label: 'R2-lesinger (klasse B)', per: 'month', limit: 10e6 },
+  workers_requests: { service: 'Workers', label: 'Kall til Workere', per: 'month', limit: 10e6 },
+  workers_cpu: { service: 'Workers', label: 'CPU-tid i Workere', per: 'month', limit: 30e6, unit: 'ms' },
+  d1_rows_written: { service: 'D1', label: 'Skrevne rader i D1', per: 'month', limit: 50e6 },
+  d1_rows_read: { service: 'D1', label: 'Leste rader i D1', per: 'month', limit: 25e9 },
+  d1_storage: { service: 'D1', label: 'Lagring i D1', per: 'now', limit: 5e9, unit: 'bytes' },
+  d1_db_max: { service: 'D1', label: 'Største D1-database (grense 10 GB)', per: 'now', limit: 10e9, unit: 'bytes' },
+  r2_storage: { service: 'R2', label: 'Lagring i R2', per: 'now', limit: 10e9, unit: 'bytes' },
+  r2_class_a: { service: 'R2', label: 'R2-skrivinger og lister (klasse A)', per: 'month', limit: 1e6 },
+  r2_class_b: { service: 'R2', label: 'R2-lesinger (klasse B)', per: 'month', limit: 10e6 },
+  logs_ingest: { service: 'Logger', label: 'Logger inn (Observability)', per: 'month', limit: 50e9, unit: 'bytes' },
+  // Lagringen regnes i GB-måneder. Med 7 dagers lagring er snittet omtrent det som kom inn de siste 7 dagene.
+  logs_storage: { service: 'Logger', label: 'Logger lagret (anslag, 7 dager)', per: 'now', limit: 10e9, unit: 'bytes' },
+  access_seats: { service: 'Access', label: 'Plasser i Access', per: 'now', limit: 50 },
 };
+
+/** Rekkefølgen på tjenestene i tabellen. */
+export const SERVICES = ['Workers', 'D1', 'R2', 'Logger', 'Access', 'Backblaze B2', 'GitHub Actions', 'E-post', 'Fornyeren'];
+
+/** Bøttene som kopieres utenfor Cloudflare (offsite.json i operations). Størrelsen deres er et anslag for kopien. */
+export const OFFSITE_BUCKETS = ['flights-backup', 'wx-backup', 'account-backup'];
+export const OFFSITE_FREE = 10e9;
 
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
 const NAME = /^[a-zA-Z0-9_.-]{1,63}$/;
@@ -54,14 +69,15 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
   if (!token || !account) return null;
   const from = dayOf(now - 30 * DAY), to = dayOf(now);
   const auth = { headers: { Authorization: `Bearer ${token}` } };
-  const [a, list, obs] = await Promise.all([
+  const [a, list, obs, seats] = await Promise.all([
     graphql(token, QUERY, { a: account, s: from, e: to }, fetcher),
     fetcher(`${API}/accounts/${account}/d1/database?per_page=100`, auth).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     // Loggene i Workers Observability: antall hendelser og størrelse per Worker og dag (Observability Read)
     fetcher(`${API}/accounts/${account}/workers/observability/usage?from=${now - 30 * DAY}&to=${now}`, auth).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    accessSeats(account, auth, fetcher),
   ]);
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
-  const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null };
+  const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
   for (const d of list?.result || []) {
     const name = clean(d.name);
     if (name) out.d1[name] = { bytes: num(d.file_size), written: {}, read: {} };
@@ -100,6 +116,27 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
     l.bytes[date] = num(l.bytes[date]) + num(x.eventSize);
   }
   return out;
+}
+
+/**
+ * Plassene i Access: hvor mange brukere som har en plass (access_seat). Krever «Access: Users Read». Svaret har
+ * adressene til brukerne, men bare antallet beholdes. Gir { seats } eller { seats: null, missing: 'right' } når tokenet
+ * mangler rettigheten, og null når Cloudflare ikke svarer.
+ */
+export async function accessSeats(account, auth, fetcher = fetch) {
+  let seats = 0;
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const r = await fetcher(`${API}/accounts/${account}/access/users?per_page=100&page=${page}`, auth);
+      if (r.status === 401 || r.status === 403) return { seats: null, missing: 'right' };
+      if (!r.ok) return null;
+      const list = (await r.json())?.result;
+      if (!Array.isArray(list)) return null;
+      seats += list.filter((u) => u?.access_seat === true).length;
+      if (list.length < 100) break;
+    }
+  } catch { return null; }
+  return { seats };
 }
 
 // ---- Utregningene (rene funksjoner, testet uten nettverk) ----
@@ -151,9 +188,10 @@ export function saturation(usage, now = Date.now()) {
   const merge = (list, key) => { const o = {}; for (const x of list) for (const [d, v] of Object.entries(x[key] || {})) o[d] = num(o[d]) + num(v); return o; };
   const d1 = Object.values(usage.d1), workers = Object.values(usage.workers), r2 = Object.values(usage.r2);
   const items = [];
-  const add = (id, val, extra = {}) => { const p = PLAN[id]; items.push({ id, label: p.label, per: p.per, unit: p.unit || 'count', limit: p.limit, ...val, share: (val.projected ?? val.used) / p.limit, ...extra }); };
+  const add = (id, val, extra = {}) => { const p = PLAN[id]; items.push({ id, service: p.service, label: p.label, per: p.per, unit: p.unit || 'count', limit: p.limit, ...val, share: (val.projected ?? val.used) / p.limit, ...extra }); };
 
   add('workers_requests', month(merge(workers, 'requests')));
+  add('workers_cpu', month(merge(workers, 'cpu_ms')));
   add('d1_rows_written', month(merge(d1, 'written')));
   add('d1_rows_read', month(merge(d1, 'read')));
   add('r2_class_a', month(usage.r2ops.a));
@@ -165,6 +203,12 @@ export function saturation(usage, now = Date.now()) {
   const r2series = last30.map((d) => { const v = r2.map((b) => b.bytes?.[d]).filter((x) => x != null); return v.length ? v.reduce((t, x) => t + x, 0) : null; });
   const r2now = [...r2series].reverse().find((v) => v != null) ?? 0;
   add('r2_storage', { used: r2now, projected: null }, { forecast: daysToLimit(r2series, PLAN.r2_storage.limit) });
+  if (usage.logs) {
+    const logs = merge(Object.values(usage.logs), 'bytes');
+    add('logs_ingest', month(logs));
+    add('logs_storage', { used: sumDays(logs, last7), projected: null });
+  }
+  if (usage.access?.seats != null) add('access_seats', { used: usage.access.seats, projected: null });
 
   // Skrevne rader per database: fast drift og engangsjobber hittil i måneden
   const writers = Object.entries(usage.d1).map(([name, x]) => {
@@ -177,5 +221,32 @@ export function saturation(usage, now = Date.now()) {
     .sort((a, b) => b.month - a.month);
   const buckets = Object.entries(usage.r2).map(([name, x]) => ({ name, bytes: [...last30].reverse().map((d) => x.bytes?.[d]).find((v) => v != null) ?? null, per_day: last30.map((d) => x.bytes?.[d] ?? null) }))
     .sort((a, b) => num(b.bytes) - num(a.bytes));
-  return { at: new Date(usage.at).toISOString(), days: last30, month_days_left: left, items, writers, scripts, buckets };
+  items.sort((a, b) => SERVICES.indexOf(a.service) - SERVICES.indexOf(b.service));
+  return { at: new Date(usage.at).toISOString(), days: last30, month_days_left: left, items, manual: manual(usage, buckets), writers, scripts, buckets };
+}
+
+/**
+ * Det som ikke hentes automatisk: grensen, det vi vet, og hva som trengs for å hente det. state er 'estimate' (anslag
+ * ut fra noe vi har), 'free' (ingen grense å nå), 'info' (teller ikke) eller 'missing' (trenger en ny tilgang).
+ */
+export function manual(usage, buckets = []) {
+  const out = [];
+  if (!usage?.logs) out.push({ service: 'Logger', label: 'Logger (Observability)', limit: '50 GB inn og 10 GB lagret per måned', state: 'missing',
+    need: 'Tokenet «status-analytics» får ikke svar fra Observability. Det trenger «Observability Read».' });
+  if (usage?.access?.seats == null) out.push({ service: 'Access', label: 'Plasser i Access', limit: '50 gratis', state: 'missing',
+    need: usage?.access?.missing === 'right' ? 'Tokenet «status-analytics» trenger også «Access: Users Read» (bare antallet lagres).' : 'Cloudflare svarte ikke sist.' });
+  const copied = buckets.filter((b) => OFFSITE_BUCKETS.includes(b.name) && b.bytes != null);
+  const est = copied.length ? copied.reduce((t, b) => t + b.bytes, 0) : null;
+  out.push({ service: 'Backblaze B2', label: 'Kopien utenfor Cloudflare', limit: '10 GB gratis, lesing og skriving gratis', state: 'estimate',
+    used: est, unit: 'bytes', share: est == null ? null : est / OFFSITE_FREE,
+    need: 'Anslag: størrelsen på bøttene som kopieres. Kopien har flere dager og kryptering i tillegg. Det virkelige tallet krever at kopieringsjobben (operations) melder størrelsen til Status.' });
+  out.push({ service: 'GitHub Actions', label: 'Minutter og lagring', limit: 'Gratis og uten grense i offentlige repoer', state: 'free',
+    need: 'Alle repoene er offentlige. Grensene som gjelder, er 20 jobber samtidig og 6 timer per jobb.' });
+  out.push({ service: 'GitHub Actions', label: 'Mellomlager (cache)', limit: '10 GB per repo', state: 'missing',
+    need: 'Krever et GitHub-token med «Actions: Read» på repoene.' });
+  out.push({ service: 'E-post', label: 'Varsler fra Status', limit: 'Dagskvote (ikke oppgitt)', state: 'info',
+    need: 'Varslene går bare til eierens bekreftede adresse, og de teller ikke mot dagskvoten.' });
+  out.push({ service: 'Fornyeren', label: 'Fornyeren av tokenene', limit: 'Egen Cloudflare-konto', state: 'info',
+    need: 'Ligger i en egen konto og er ikke med i tallene over. Den bruker noen få kall og skrivinger per natt.' });
+  return out;
 }

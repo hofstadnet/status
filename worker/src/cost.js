@@ -13,7 +13,7 @@ export const PRICES = {
     'https://developers.cloudflare.com/workers/platform/pricing/',
     'https://developers.cloudflare.com/d1/platform/pricing/',
     'https://developers.cloudflare.com/r2/pricing/',
-    'https://developers.cloudflare.com/workers/observability/pricing/',
+    'https://developers.cloudflare.com/observability/pricing/',
   ],
   /** Kursen til kronebeløpene: Norges Banks midtkurs for USD, med datoen den gjelder for. */
   nok: { rate: 9.9504, date: '2026-12-23', source: 'Norges Bank' },

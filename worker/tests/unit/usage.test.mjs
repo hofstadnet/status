@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saturation, trend, daysToLimit, monthDays, fetchUsage } from '../../src/usage.js';
+import { saturation, trend, daysToLimit, monthDays, fetchUsage, accessSeats, manual, PLAN, SERVICES } from '../../src/usage.js';
 
 const DAY = 864e5;
 const now = Date.UTC(2026, 11, 26, 12);
@@ -61,13 +61,18 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
         ops: [{ sum: { requests: 3 }, dimensions: { date: '2026-12-25', actionType: 'PutObject' } }, { sum: { requests: 4 }, dimensions: { date: '2026-12-25', actionType: 'GetObject' } }],
       }] } } }));
     }
+    if (url.includes('/access/users')) {
+      return new Response(JSON.stringify({ result: [{ email: 'a@example.invalid', access_seat: true }, { email: 'b@example.invalid', access_seat: false }] }));
+    }
     if (url.includes('/workers/observability/usage')) {
       return new Response(JSON.stringify({ result: { breakdown: [{ bin: '2026-12-25 00:00:00', service: 'w-a', count: 3, eventSize: 900 }, { bin: '2026-12-25 00:00:00', service: 'w-a', count: 1, eventSize: 100 }, { bin: 'x', service: 'w-a', count: 1, eventSize: 5 }] } }));
     }
     return new Response(JSON.stringify({ result: [{ uuid: 'u1', name: 'db-a', file_size: 1234 }, { uuid: 'u2', name: 'bad name<>', file_size: 1 }] }));
   };
   const u = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(u.access, { seats: 1 });
+  assert.ok(!JSON.stringify(u).includes('example.invalid'));
   assert.equal(u.workers['w-a'].cpu_ms['2026-12-25'], 12);
   assert.deepEqual(u.logs['w-a'], { events: { '2026-12-25': 4 }, bytes: { '2026-12-25': 1000 } });
   assert.deepEqual(Object.keys(u.d1), ['db-a']);
@@ -85,4 +90,41 @@ test('fetchUsage spør om høyst 31 dager, som Analytics tillater', async () => 
   };
   await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'a' }, { now, fetcher });
   assert.ok((Date.parse(vars.e) - Date.parse(vars.s)) / DAY <= 31);
+});
+
+test('accessSeats teller plassene over flere sider og sier fra når rettigheten mangler', async () => {
+  const page = (n, seat) => Array.from({ length: n }, () => ({ access_seat: seat }));
+  let i = 0;
+  const two = async () => new Response(JSON.stringify({ result: i++ === 0 ? page(100, true) : page(3, true) }));
+  assert.deepEqual(await accessSeats('acc', {}, two), { seats: 103 });
+  assert.deepEqual(await accessSeats('acc', {}, async () => new Response('{}', { status: 403 })), { seats: null, missing: 'right' });
+  assert.equal(await accessSeats('acc', {}, async () => new Response('{}', { status: 500 })), null);
+  assert.equal(await accessSeats('acc', {}, async () => { throw new Error('nett'); }), null);
+});
+
+test('saturation har CPU, logger og Access, gruppert per tjeneste i fast rekkefølge', () => {
+  const u = usage();
+  u.workers['w-a'].cpu_ms = { [day(1)]: 1_000_000 };
+  u.logs = { 'w-a': { events: {}, bytes: { [day(1)]: 2e9 } } };
+  u.access = { seats: 4 };
+  const s = saturation(u, now);
+  const ids = s.items.map((x) => x.id);
+  for (const id of ['workers_cpu', 'logs_ingest', 'logs_storage', 'access_seats']) assert.ok(ids.includes(id), id);
+  assert.equal(s.items.find((x) => x.id === 'access_seats').share, 4 / 50);
+  assert.equal(s.items.find((x) => x.id === 'logs_storage').used, 2e9);
+  const order = s.items.map((x) => SERVICES.indexOf(x.service));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(s.items.every((x) => PLAN[x.id].service === x.service));
+  assert.ok(!s.manual.some((m) => m.service === 'Access'));
+});
+
+test('manual sier hva som ikke hentes, og hvilken tilgang som trengs', () => {
+  const m = manual({ logs: null, access: { seats: null, missing: 'right' } }, [{ name: 'wx-backup', bytes: 2e9 }, { name: 'annen', bytes: 9e9 }]);
+  assert.match(m.find((x) => x.service === 'Access').need, /Access: Users Read/);
+  assert.ok(m.find((x) => x.service === 'Logger'));
+  const b2 = m.find((x) => x.service === 'Backblaze B2');
+  assert.equal(b2.used, 2e9);
+  assert.equal(b2.share, 0.2);
+  assert.ok(m.every((x) => ['estimate', 'free', 'info', 'missing'].includes(x.state) && x.need && x.limit));
+  assert.ok(m.every((x) => SERVICES.includes(x.service)));
 });

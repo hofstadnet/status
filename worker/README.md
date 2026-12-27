@@ -105,7 +105,7 @@ ikke i den åpne oversikten. En ny tjeneste kobler seg på slik: legg navnet i `
 ### Avansert
 
 Avansert har underfaner med egne adresser, som alltid står under toppfeltet: Oversikt (`#/avansert`), Jobber
-(`#/avansert/jobber`), Målinger (`#/avansert/malinger`), Metning, Avhengigheter og Logg. Bytte av fane henter ikke
+(`#/avansert/jobber`), Målinger (`#/avansert/malinger`), Bruk og kostnad, Avhengigheter og Logg. Bytte av fane henter ikke
 tallene på nytt.
 
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste.
@@ -130,13 +130,18 @@ tallene på nytt.
   passeres. Budsjettet står i `BUDGET_USD` i `wrangler.jsonc`, og når anslaget passerer det, varsler fanen og loggen
   (`hofstadnet.cost.budget`). Tallene kommer fra samme henting som Metning, pluss CPU-tid og loggmengde
   (Workers Observability), uten nye skrivinger.
-- **Metning:** bruken av kontoen hos Cloudflare mot det Workers Paid har med (kall, skrevne og leste rader i D1,
-  lagring i D1 og R2, R2-operasjoner), brukt hittil i måneden og anslag ved månedsslutt (snittet siste 7 dager).
+- **Bruk mot grensene** (fanen Bruk og kostnad): bruken per tjeneste mot grensen, med tall og prosent. Hos Cloudflare er
+  det det Workers Paid har med (kall og CPU-tid i Workere, skrevne og leste rader i D1, lagring i D1 og R2,
+  R2-operasjoner, logger inn og lagret) og plassene i Access (50 gratis), brukt hittil i måneden og anslag ved
+  månedsslutt (snittet siste 7 dager). Linja øverst sier hva som er nærmest grensen. Plassene i Access telles bare når
+  tokenet har «Access: Users Read», og bare antallet lagres. Under «Ikke hentet automatisk» står grensen og hva som
+  trengs for det som ikke hentes: Backblaze B2 (anslag ut fra bøttene som kopieres, `OFFSITE_BUCKETS`), GitHub Actions
+  (gratis i offentlige repoer, mellomlageret krever et GitHub-token), e-post og fornyeren i den andre kontoen.
   Skrevne rader vises per database som fast drift (medianen per dag siste 14 dager) og engangsjobber (det som er over).
   For R2 står når grensen nås med dagens vekst, og hvor sikkert det er (r²); under 7 dager historikk gis ikke noe
   anslag. Hentes én gang i timen fra GraphQL Analytics og D1-listen med lesetokenet `CF_ANALYTICS_TOKEN` (tokenet
   `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
-  Grensene står i `src/usage.js` (`PLAN`). Bare tall og navn på egne databaser, Workere og bøtter.
+  Grensene står i `src/usage.js` (`PLAN`, `manual`) med datoen de ble hentet. Bare tall og navn på egne databaser, Workere og bøtter.
 - **Det som utløper** (fanen Avhengigheter): tokens, domenet og `security.txt`, med dager igjen, hvor de brukes og
   hvordan de fornyes. Lista ligger i tabellen `expiry` i databasen (`src/expiry.js`), ikke i et åpent repo, og bare
   eieren ser og endrer den. Første gang hentes den én gang fra `expiry.json` i hofstadnet/operations

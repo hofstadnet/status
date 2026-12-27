@@ -360,3 +360,15 @@ body.hn-shell.hn-menu-tabs #adv-tabs { display: none !important; }
 body.hn-shell #account-links { display: none !important; }
 /* Avansert i bunnteksten er for den som ikke er logget inn. Med menyen står Avansert der. */
 body.hn-shell.hn-menu-tabs #adv-link { display: none !important; }
+
+/* Bruk og kostnad: tjenesten i første kolonne og linja om det som er nærmest grensen */
+td.svc-name { font-weight: 600; white-space: nowrap; }
+.usage .lead-line { font-weight: 600; margin: 0 0 12px; }
+@media (max-width: 640px) { .usage .m-hide { display: none; } }
+/* Det som ikke hentes automatisk, blir kort under hverandre på mobil */
+@media (max-width: 640px) {
+  .usage .manual thead { display: none; }
+  .usage .manual tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.25)); }
+  .usage .manual td { display: inline-block; border: 0; padding: 2px 8px 2px 0; text-align: left; }
+  .usage .manual td:last-child { display: block; }
+}
