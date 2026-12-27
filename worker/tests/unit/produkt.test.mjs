@@ -10,9 +10,9 @@ const text = (s) => typeof s === 'string' && s.length > 0 && s.length <= 120;
 /** Reglene i kontrakten, så et svar som ikke passer, stopper testen. */
 function checkMenu(b) {
   assert.equal(b.v, 1);
-  assert.ok(Array.isArray(b.items) && b.items.length <= 8);
+  assert.ok(Array.isArray(b.items) && b.items.length <= 12);
   assert.ok(b.items.filter((i) => i.primary).length <= 1);
-  for (const i of b.items) { assert.match(i.id, /^[a-z0-9-]{1,40}$/); assert.ok(text(i.label)); assert.ok(relative(i.href), i.href); }
+  for (const i of b.items) { assert.match(i.id, /^[a-z0-9-]{1,40}$/); assert.ok(text(i.label)); assert.ok(relative(i.href), i.href); if (i.group != null) assert.ok(text(i.group)); if (i.icon != null) assert.match(i.icon, /^[a-z]{2,20}$/); }
   assert.equal(new Set(b.items.map((i) => i.id)).size, b.items.length);
 }
 function checkCards(b) {
