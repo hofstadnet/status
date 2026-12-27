@@ -10,6 +10,9 @@
 //   aldri innloggingen fra Access. Da kan ikke andre nettsider bruke innloggingen i nettleseren, og CORS kan være åpen.
 // - Grenser per token og per adressen kallet kommer fra (bindingene API_LIMIT og IP_LIMIT, per Cloudflare-sted), og
 //   DAILY i døgnet (UTC, telt i api_tokens). Et kall er én enhet, og hvert kall i en MCP-batch er én.
+// - Tokener fra den felles kontoen (hn_…, hofstadnet/account) godtas også. Konto sjekker dem for siden «status», med
+//   «api» for REST og «mcp» for MCP (ACCOUNT.checkToken), og gir SHA-256 av adressen. Som for de egne tokenene gjelder
+//   de bare for eieren (OWNER_EMAIL). Svarer ikke Konto, gis 503, aldri ja. Dagskvoten telles i konto_token_calls.
 // - Loggene får aldri tokenet, e-postadressen, spørrestrengen eller innhold fra forespørselen.
 
 import { ensureSchema } from './store.js';
@@ -19,6 +22,8 @@ import { traceFields, shortId } from './trace.js';
 import { openStatus, servicesData, errorsData, traceData, forecastData, metricsData, services } from './read.js';
 
 export const PREFIX = 'stt_';
+// Tokenene fra den felles kontoen
+export const KONTO_PREFIX = 'hn_';
 export const MAX_TOKENS = 10;
 export const DAYS = [7, 30, 90, 365];
 export const SCOPES = ['read'];
@@ -131,11 +136,11 @@ export async function tokenAdmin(req, env, user, path, now = Date.now()) {
 export function bearer(req) {
   const a = req.headers.get('Authorization') || '';
   const t = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
-  return t.startsWith(PREFIX) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
+  return (t.startsWith(PREFIX) || t.startsWith(KONTO_PREFIX)) && t.length >= 40 && t.length <= 80 && /^[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
-/** Gir { ok: true } eller { status, error, retry } (401 eller 429). cost: enheter for kallet. */
-export async function checkToken(req, env, cost = 1, now = Date.now()) {
+/** Gir { ok: true } eller { status, error, retry } (401, 429 eller 503). cost: enheter for kallet. kind: «api» eller «mcp». */
+export async function checkToken(req, env, cost = 1, now = Date.now(), kind = 'api') {
   const t = bearer(req);
   if (!t) return { status: 401 };
   const hash = await sha256(t);
@@ -150,6 +155,7 @@ export async function checkToken(req, env, cost = 1, now = Date.now()) {
     if (binding && key && !(await binding.limit({ key, delta: cost })).success) return { status: 429, retry: 60, error: `For mange kall: ${what}. Vent litt og prøv igjen.` };
   }
   await ensureSchema(env.STATUS_DB);
+  if (t.startsWith(KONTO_PREFIX)) return kontoToken(t, env, cost, now, kind);
   const row = await env.STATUS_DB.prepare('SELECT id, email, scope, expires_at FROM api_tokens WHERE hash = ?').bind(hash).first();
   if (!row || !row.expires_at || row.expires_at < now || row.scope !== 'read') return { status: 401 };
   // Tokenet gjelder bare så lenge den som lagde det, er eieren
@@ -158,6 +164,22 @@ export async function checkToken(req, env, cost = 1, now = Date.now()) {
   const r = await env.STATUS_DB.prepare(`UPDATE api_tokens SET last_used = ?1, calls = CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) + ?3 ELSE ?3 END, calls_day = ?2
       WHERE id = ?4 AND (CASE WHEN calls_day = ?2 THEN COALESCE(calls, 0) ELSE 0 END) + ?3 <= ?5`).bind(now, day, cost, row.id, DAILY).run();
   if (!(r.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
+  return { ok: true };
+}
+
+/** Et token fra den felles kontoen: Konto avgjør, og det gjelder bare for eieren. */
+async function kontoToken(t, env, cost, now, kind) {
+  if (!env.ACCOUNT?.checkToken) return { status: 401 };
+  let r;
+  try { r = await env.ACCOUNT.checkToken(t, 'status', kind); } catch { return { status: 503, error: 'Kontoen svarer ikke nå. Prøv igjen litt senere.' }; }
+  if (!r?.allowed || typeof r.token !== 'string' || typeof r.email_hash !== 'string') return { status: 401 };
+  const owners = await Promise.all(list(env.OWNER_EMAIL).map((e) => sha256(e)));
+  if (!owners.includes(r.email_hash)) return { status: 401 };
+  const day = utcDay(now);
+  const q = await env.STATUS_DB.prepare(`INSERT INTO konto_token_calls (id, day, calls) VALUES (?1, ?2, ?3)
+      ON CONFLICT (id) DO UPDATE SET calls = CASE WHEN day = ?2 THEN calls + ?3 ELSE ?3 END, day = ?2
+      WHERE (CASE WHEN konto_token_calls.day = ?2 THEN konto_token_calls.calls ELSE 0 END) + ?3 <= ?4`).bind(r.token, day, cost, DAILY).run();
+  if (!(q.meta?.changes > 0)) return { status: 429, retry: toMidnight(now), error: `Dagskvoten er brukt opp: høyst ${DAILY} kall i døgnet per token (UTC).` };
   return { ok: true };
 }
 
@@ -283,7 +305,7 @@ export const isTokenPath = (path) => path === '/mcp' || path.startsWith('/token/
 export async function tokenRoutes(req, env, trace = {}, now = Date.now()) {
   const url = new URL(req.url), path = url.pathname;
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  const denied = () => json({ error: `Mangler eller ugyldig token. Send «Authorization: Bearer ${PREFIX}…».` }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
+  const denied = () => json({ error: `Mangler eller ugyldig token. Send «Authorization: Bearer ${KONTO_PREFIX}…» (eller ${PREFIX}…).` }, 401, { 'WWW-Authenticate': 'Bearer', ...cors });
   if (!bearer(req)) return denied();
   let body;
   if (path === '/mcp') {
@@ -294,9 +316,10 @@ export async function tokenRoutes(req, env, trace = {}, now = Date.now()) {
     try { body = JSON.parse(text); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Ugyldig JSON' } }, 400, cors); }
   } else if (req.method !== 'GET') return json({ error: 'API-et kan bare lese' }, 405, { Allow: 'GET', ...cors });
   const cost = Array.isArray(body) ? Math.max(1, Math.min(MAX_BATCH, body.length)) : 1;
-  const u = await checkToken(req, env, cost, now);
+  const u = await checkToken(req, env, cost, now, path === '/mcp' ? 'mcp' : 'api');
   if (u.status === 401) return denied();
   if (u.status === 429) return json({ error: u.error }, 429, { 'Retry-After': String(u.retry), ...cors });
+  if (u.status === 503) return json({ error: u.error }, 503, { 'Retry-After': '60', ...cors });
   try {
     if (path === '/mcp') return await mcp(body, env);
     const m = path.match(/^\/token\/v1(\/.*)$/);

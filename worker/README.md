@@ -180,10 +180,13 @@ Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så
   antall kall i dag. Høyst 10 tokener.
 - REST under `/token/v1/`: `status`, `services`, `errors?service=&action=`, `trace/{feilkode}`, `forecast?extra=`,
   `metrics` og `series?metric=&entity=&from=&to=`. MCP (JSON-RPC over HTTP) på `/mcp`, med verktøyene i `TOOLS`.
-- Adressene står utenfor `/api/`, så Access ikke står foran dem. De godtar bare `Authorization: Bearer stt_…`, aldri
+- Adressene står utenfor `/api/`, så Access ikke står foran dem. De godtar bare `Authorization: Bearer hn_…` eller `stt_…`, aldri
   innloggingen, og kan bare lese.
 - Tokenet virker bare så lenge e-postadressen det ble laget med, står i `OWNER_EMAIL`. Ryddingen kl. 03 UTC sletter
   tokener 30 dager etter utløp, og tokener til andre enn eieren.
+- Tokener fra den felles kontoen (`hn_…`, lages under Konto) godtas også. Konto sjekker dem for Status med `api` eller
+  `mcp` (`ACCOUNT.checkToken`), og de gjelder bare når hashen av adressen er eierens. Svarer ikke Konto, gis 503.
+  Dagskvoten telles i `konto_token_calls` med tokenets id hos Konto.
 - Grenser: 60 kall i minuttet per token og 300 fra samme adresse (bindingene `API_LIMIT` og `IP_LIMIT`), og 2000 i
   døgnet per token. Loggene får aldri tokenet, e-postadressen eller innhold fra forespørselen.
 
