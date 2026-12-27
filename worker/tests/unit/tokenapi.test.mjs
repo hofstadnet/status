@@ -83,3 +83,23 @@ test('ryddingen tar utløpte tokener og tokener til andre enn eieren, men ingent
   assert.deepEqual(await cleanTokens({ STATUS_DB: db }, now), { expired: 1, no_access: 0 });
   assert.deepEqual(await cleanTokens({ STATUS_DB: db, OWNER_EMAIL: OWNER }, now), { expired: 0, no_access: 1 });
 });
+
+test('tokener fra Konto: Konto avgjør, bare for eieren, og nede gir 503', async () => {
+  const { tokenRoutes, sha256 } = await import('../../src/tokenapi.js');
+  const env = { STATUS_DB: await memoryD1(), OWNER_EMAIL: OWNER, SERVICES: 'flights,wx' };
+  const HN = 'hn_' + 's'.repeat(43), calls = [];
+  let answer = { allowed: true, token: 'konto-tok-1', email_hash: await sha256(OWNER), rights: ['api', 'mcp'], deny: [] };
+  env.ACCOUNT = { checkToken: async (t, s, kind) => { calls.push([s, kind]); if (answer instanceof Error) throw answer; return answer; } };
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), env)).status, 200);
+  const m = await tokenRoutes(req('/mcp', { method: 'POST', token: HN, body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } }), env);
+  assert.equal(m.status, 200);
+  assert.deepEqual(calls, [['status', 'api'], ['status', 'mcp']]);
+  answer = { ...answer, email_hash: await sha256('annen@example.invalid') };
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), env)).status, 401, 'bare eieren');
+  answer = { allowed: false };
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), env)).status, 401);
+  answer = new Error('nede');
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), env)).status, 503);
+  delete env.ACCOUNT;
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), env)).status, 401);
+});
