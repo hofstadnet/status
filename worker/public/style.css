@@ -353,3 +353,8 @@ body.hn-shell.hn-menu-tabs #adv-tabs { display: none !important; }
 
 /* Med finishen fra fellespakken (hn-card) viser kortene nivået med merket øverst til høyre, ikke med en farget strek. */
 .card.hn-card::before { display: none; }
+
+/* Overskriften på hver visning i Avansert, som «Turer» i Flylogg, med samme luft over som helten på Oversikt */
+.page-title { margin: 8px 4px 18px; font: 700 clamp(24px, 3vw, 30px)/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); }
+/* Konto og Logg ut står i menyen og kortet nederst i den når det felles toppfeltet er lastet */
+body.hn-shell #account-links { display: none !important; }

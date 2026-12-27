@@ -1259,6 +1259,7 @@ async function showAdvanced() {
     $('#adv-tabs').hidden = true;
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
+    $('#adv-title').textContent = 'Avansert';
     $('#login-denied').hidden = !new URLSearchParams(location.search).has('ingen-tilgang');
     if (e.status && e.status !== 403 && e.status !== 401) $('#adv-updated').textContent = `Fikk ikke hentet rapportene. Prøv igjen om litt.${codeText(e)}`;
   }
@@ -1279,6 +1280,8 @@ function showTab() {
   $('#adv-tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const name = $('#adv-tabs a[aria-current]')?.textContent || 'Tjenester';
   document.title = `${name} · Status · hofstad.net`;
+  // Overskriften på visningen, som «Turer» i Flylogg. Uten innlogging står «Avansert» (showAdvanced).
+  if (!$('#adv-parts').hidden) $('#adv-title').textContent = name;
 }
 
 async function render() {
