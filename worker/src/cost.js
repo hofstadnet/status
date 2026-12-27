@@ -90,6 +90,7 @@ export function serviceOf(name) {
   const n = String(name || '').toLowerCase();
   if (n === 'hofstadnet-status' || n.startsWith('hofstadnet-status-')) return 'status';
   if (n.startsWith('hofstadnet-airspace') || n === 'airspace') return 'airspace';
+  if (n.startsWith('hofstadnet-account') || n.startsWith('account-')) return 'account';
   if (n === 'hofstadnet-web' || n.startsWith('hofstadnet-web-')) return 'web';
   if (n === 'wx' || n.startsWith('wx-') || n.startsWith('hofstadnet-wx')) return 'wx';
   if (n === 'flights' || n.startsWith('flights-') || n.startsWith('hofstadnet-flights')) return 'flights';

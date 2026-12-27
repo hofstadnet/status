@@ -16,7 +16,7 @@
   "vars": {
     // Tjenestene som får sende rapporter (StatusIngest.report). Navnet må være likt «service» i rapporten.
     // airspace (luftromstjenesten) vises i Avansert, men ikke i den åpne oversikten
-    "SERVICES": "flights,wx,airspace",
+    "SERVICES": "flights,wx,airspace,account",
     // Upptime i samme repo, som den åpne delen bygger på (src/upptime.js)
     "UPPTIME_REPO": "hofstadnet/status",
     // Reservesiden fra Upptime på GitHub Pages, som virker selv når Cloudflare ikke gjør det
