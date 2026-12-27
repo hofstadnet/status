@@ -14,9 +14,10 @@ const json = (body, status) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
 });
 
-// Toppfeltet laster konto/shell/*.js og *.css på alle sidene. Mangler Konto (lokalt, i testene eller ved feil), får
-// siden tomme filer, så resten av toppfeltet virker som før og nettleseren ikke melder feil.
-const SHELL = /^\/konto\/shell\/[a-z0-9-]{1,40}\.(js|css)$/;
+// Toppfeltet laster konto/shell/*.js og *.css, og fellespakken konto/shell/v1/*.js og *.css (også v1/fonts/fonts.css),
+// på alle sidene. Mangler Konto (lokalt, i testene eller ved feil), får siden tomme filer, så det gamle toppfeltet og
+// fargene i style.css virker som før og nettleseren ikke melder feil. Skriftfilene selv går bare videre til Konto.
+const SHELL = /^\/konto\/shell\/(?:v1\/(?:fonts\/)?)?[a-z0-9-]{1,40}\.(js|css)$/;
 function emptyShell(path) {
   const js = path.endsWith('.js');
   return new Response(js ? 'export {};\n' : '', { headers: { 'Content-Type': js ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });

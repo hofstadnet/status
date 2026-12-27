@@ -2,7 +2,9 @@
    myk skygge, statusikon og navnet øverst som Været og limegrønn aksent. Grunnlaget er kopiert fra wx (public/style.css) og
    skal holdes likt. Nivåene har farge, symbol og ord, så fargen aldri er eneste signal. Trykkflater på minst 44 px. */
 
-:root {
+/* Fargene og skriftene kommer fra fellespakken i Konto (konto/shell/v1/tokens.css). Variablene her er bare reserve når
+   Konto ikke svarer og fila er tom: :where() gir dem ingen vekt, så tokens.css alltid vinner når den er lastet. */
+:where(:root) {
   color-scheme: light;
   --lime: #C8F238; --marine: #12354A;
   --bg: #F2F5F7; --bg-2: #E9EFF3; --surface: #fff; --surface-2: #F8FAFB; --surface-3: #EEF2F4;
@@ -22,7 +24,7 @@
   --body: "Inter", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
 }
-:root[data-theme="dark"] {
+:where(:root[data-theme="dark"]) {
   color-scheme: dark;
   --bg: #0B141B; --bg-2: #0F1E29; --surface: #121E27; --surface-2: #17242E; --surface-3: #1E2D38;
   --ink: #E8F0F4; --text: #C2D0D8; --soft: #8FA2AE; --rule: #22323C; --line: #1B2932;
@@ -41,7 +43,7 @@
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 body { margin: 0; font: 16px/1.45 var(--body); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; }
-:root[data-theme="dark"] body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
+:where(:root[data-theme="dark"]) body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
 main { max-width: 1180px; margin: 0 auto; padding: 12px 14px 48px; }
 a { color: var(--link); }
 h1, h2, h3 { font-family: var(--display); color: var(--ink); letter-spacing: -.02em; }
@@ -333,5 +335,11 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .token-config { margin: 0; max-width: 100%; overflow-x: auto; font: 13px/1.4 var(--mono); background: var(--surface); padding: 10px; border-radius: 10px; }
 .tokens .mono { font-family: var(--mono); }
 /* Nivåmerket fra Konto (konto/shell/chip.js) */
-.hn-konto-slot{display:inline-flex;align-items:center;margin-right:8px}
-.hn-konto-slot[hidden]{display:none}
+/* Med det felles toppfeltet (shell.js): sidemenyen står fast til venstre på PC, og bunnmenyen nederst på mobil.
+   shell.css flytter main. Banneret og bunnteksten flyttes like mye. Fanene i Avansert blir under toppfeltet. */
+body.hn-shell #offline, body.hn-shell footer.foot { margin-left: var(--hn-side-w); }
+body.hn-shell .tabs { top: calc(var(--hn-top-h) + 8px); }
+@media (max-width: 860px) {
+  body.hn-shell #offline, body.hn-shell footer.foot { margin-left: 0; }
+  body.hn-shell footer.foot { padding-bottom: calc(var(--hn-bottom-h) + 24px + env(safe-area-inset-bottom)); }
+}
