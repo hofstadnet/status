@@ -191,7 +191,7 @@ Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så
 
 `/konto/` og `/api/konto/` sendes til den felles kontoen ([hofstadnet/account](https://github.com/hofstadnet/account),
 Worker `hofstadnet-account`) over service binding `ACCOUNT` (`src/konto.js`). Konto-siden er bare filer og åpen som
-resten av siden. `/api/konto/` står bak Access, og Workeren sjekker JWT-en selv før kallet går videre med e-postadressen
+resten av siden. `/api/konto/` står bak Access (`ACCESS_AUD` kan ha flere mottakere skilt med komma), og Workeren sjekker JWT-en selv før kallet går videre med e-postadressen
 og siden `status`. Konto avgjør hva personen ser og kan gjøre der. Mangler bindingen eller svarer ikke Konto, blir svaret
 en feil, aldri tilgang. Avansert er fortsatt bare for eieren (`src/access.js`), uansett hva Konto svarer. Lenken
 «Konto» står i menyen når du er logget inn. Nivåmerket i toppfeltet kommer fra Konto (`konto/shell/chip.js` og `badges.css`, delt med
