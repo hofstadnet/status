@@ -1227,8 +1227,7 @@ async function showAdvanced() {
     // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
     window.HnSso?.signedIn();
     $('#login').hidden = true;
-    $('#logout').hidden = false;
-    $('#konto').hidden = false;
+    $('#account-links').hidden = false;
     // Tjenester som aldri har meldt (som en ny tjeneste før første rapport), vises bare som en linje
     const live = s.services.filter((x) => x.report);
     const waiting = s.services.filter((x) => !x.report).map((x) => svcName(x.service));
@@ -1290,15 +1289,16 @@ async function render() {
   document.querySelectorAll('.nav a[data-view]').forEach((a) => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.title = 'Status · hofstad.net';
   if (v === 'advanced') showTab();
+  // Knappen finnes bare i det gamle toppfeltet: det felles toppfeltet fra Konto (shell.js) har den ikke
   const btn = $('#refresh');
-  btn.classList.add('spin');
+  btn?.classList.add('spin');
   try {
     if (v === 'advanced') await showAdvanced();
     else await showOverview();
   } catch {
     $('#hero-text').textContent = 'Fikk ikke hentet statusen';
     $('#hero-sub').textContent = 'Prøv igjen om litt, eller se reservesiden på GitHub.';
-  } finally { btn.classList.remove('spin'); }
+  } finally { btn?.classList.remove('spin'); }
 }
 
 // Bytte av underfane i Avansert henter ikke på nytt: tallene er alt der
@@ -1315,7 +1315,7 @@ window.addEventListener('hashchange', () => {
   lastView = v;
   render();
 });
-$('#refresh').addEventListener('click', render);
+$('#refresh')?.addEventListener('click', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 setInterval(() => { if (!document.hidden) render(); }, 60 * 1000);
 render();

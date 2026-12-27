@@ -216,6 +216,17 @@ stien, så Workeren ser de samme adressene som før. Derfor:
   `/status/api`. Publiseringen (`worker.yml`) finner den (navnet `app` og en adresse som slutter på `/status/api`) og
   legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
 
+### Felles toppfelt og meny
+
+Siden bruker fellespakken fra Konto (`konto/shell/v1/`, kontrakten i hofstadnet/account): `tokens.css` (farger,
+skrifter, bakgrunn), `shell.css` og `shell.js`. `public/shell.js` henter menypunktene fra `api/produkt/v1/meny` (uten
+innlogging: Oversikt og Avansert), og driftsprikken fra `status.json`, og kaller `mountShell`. Toppfeltet får bytteren
+mellom delene personen har, nivåmerket, tema og Konto; menyen er sidemeny på PC og bunnmeny på mobil.
+
+Svarer ikke Konto, gir `src/konto.js` tomme filer. Da står det gamle toppfeltet i `index.html` igjen, og fargene i
+`style.css` gjelder (de står i `:where()`, så `tokens.css` alltid vinner når den er lastet). status.hofstad.net virker
+altså som før når Konto eller den samlede siden er nede. Konto og Logg ut står i bunnteksten for innloggede.
+
 ### Meny, kort og søk til den samlede siden
 
 `/api/produkt/v1/meny`, `kort` og `sok?q=` (`src/produkt.js`) følger kontrakten i
