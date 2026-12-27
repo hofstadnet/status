@@ -35,11 +35,10 @@ async function start() {
   const top = document.querySelector('[data-hn-top]');
   const list = await items();
   top?.classList.remove('top');
-  try { await mod.mountShell({ part: 'status', items: list, health }); } catch {
-    // Står det gamle toppfeltet igjen, får det stilen tilbake
-    if (top?.querySelector('.brand')) top.classList.add('top');
-    return;
-  }
+  // Står det gamle toppfeltet igjen etterpå (feil, eller den tomme mountShell fra src/konto.js når Konto svikter), får
+  // det stilen tilbake
+  try { await mod.mountShell({ part: 'status', items: list, health }); } catch { /* reserven under */ }
+  if (!document.body.classList.contains('hn-shell') && top?.querySelector('.brand')) top.classList.add('top');
 }
 
 start();

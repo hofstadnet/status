@@ -58,5 +58,7 @@ test('fellespakken v1 får også tomme filer når Konto svikter, og siden har re
   assert.match(html, /<header class="top" data-hn-top>[\s\S]*class="brand"/);
   assert.match(css, /:where\(:root\) \{/);
   assert.match(js, /typeof mod\.mountShell !== 'function'/);
+  // Den tomme mountShell kaster ikke, så siden sjekker etterpå om toppfeltet ble byttet ut
+  assert.match(js, /!document\.body\.classList\.contains\('hn-shell'\)[^\n]*classList\.add\('top'\)/);
   assert.equal(await (await konto(req('/konto/shell/chip.js'), down)).text(), 'export {};\n');
 });
