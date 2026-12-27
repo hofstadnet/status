@@ -19,17 +19,17 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 
 // Fanene i Avansert (public/app.js), i samme rekkefølge som der, alle sammen (sidemenyen erstatter faneraden). Adressene er relative til delen. icon er navnet på
-// ikonet i fellespakken (konto/shell/v1/icons.js).
+// ikonet i fellespakken (konto/shell/v1/icons.js), og group overskriften i sidemenyen (app docs/produkt.md).
 const ADVANCED = [
-  { id: 'tjenester', label: 'Tjenester', href: '#/avansert', icon: 'liste' },
-  { id: 'jobber', label: 'Jobber', href: '#/avansert/jobber', icon: 'tid' },
-  { id: 'malinger', label: 'Målinger', href: '#/avansert/malinger', icon: 'graf' },
-  { id: 'kostnad', label: 'Bruk og kostnad', href: '#/avansert/kostnad', icon: 'graf' },
-  { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter', icon: 'stjerne' },
-  { id: 'logg', label: 'Logg', href: '#/avansert/logg', icon: 'logg' },
-  { id: 'api', label: 'API', href: '#/avansert/api', icon: 'innstillinger' },
+  { id: 'tjenester', label: 'Tjenester', href: '#/avansert', icon: 'liste', group: 'Avansert' },
+  { id: 'jobber', label: 'Jobber', href: '#/avansert/jobber', icon: 'tid', group: 'Avansert' },
+  { id: 'malinger', label: 'Målinger', href: '#/avansert/malinger', icon: 'graf', group: 'Avansert' },
+  { id: 'kostnad', label: 'Bruk og kostnad', href: '#/avansert/kostnad', icon: 'graf', group: 'Avansert' },
+  { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter', icon: 'stjerne', group: 'Avansert' },
+  { id: 'logg', label: 'Logg', href: '#/avansert/logg', icon: 'logg', group: 'Avansert' },
+  { id: 'api', label: 'API', href: '#/avansert/api', icon: 'innstillinger', group: 'Avansert' },
 ];
-const OVERVIEW = { id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status' };
+const OVERVIEW = { id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status', group: 'Drift' };
 
 // Navnene på tjenestene som bare vises i Avansert
 const HIDDEN_NAMES = { airspace: 'Luftrom', account: 'Konto' };

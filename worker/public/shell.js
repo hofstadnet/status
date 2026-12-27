@@ -6,7 +6,7 @@
 //   Access med en omdirigering, og menyen er Oversikt og Avansert (der innloggingen er).
 // - Driftsprikken i toppfeltet er det samme som den åpne oversikten (status.json).
 
-const FALLBACK = [{ id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status' }, { id: 'avansert', label: 'Avansert', href: '#/avansert', icon: 'innstillinger' }];
+const FALLBACK = [{ id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status', group: 'Drift' }, { id: 'avansert', label: 'Avansert', href: '#/avansert', icon: 'innstillinger', group: 'Avansert' }];
 const HEALTH = { up: 'ok', degraded: 'degraded', down: 'down' };
 
 async function getJson(url) {
