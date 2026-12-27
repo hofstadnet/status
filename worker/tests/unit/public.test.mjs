@@ -16,3 +16,11 @@ test('alle skriptene i public/ har gyldig syntaks', () => {
     catch (e) { assert.fail(`${f}: ${String(e.stderr).split('\n').slice(0, 5).join(' ')}`); }
   }
 });
+
+test('Målinger bytter ikke ut adressen til en annen fane (bokmerket #/avansert/logg står seg)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(dir + 'app.js', 'utf8');
+  const calls = js.split('\n').filter((l) => /setDashState\(/.test(l) && !/function setDashState/.test(l));
+  assert.ok(calls.length >= 1);
+  for (const l of calls) assert.match(l, /tab\(\) === 'malinger'/, l.trim());
+});

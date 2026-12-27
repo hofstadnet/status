@@ -71,12 +71,21 @@ const HERO = {
   unknown: 'Statusen er ukjent',
 };
 
+// Under den samlede siden (/status/ på app.hofstad.net) går lenkene til Flylogg og Været til delene der, ikke til egne verter
+const UNDER_APP = !/^\/(index\.html)?$/.test(location.pathname);
+const PART_PATH = { 'flights.hofstad.net': 'flylogg', 'wx.hofstad.net': 'vaeret' };
+function partUrl(u) {
+  if (!UNDER_APP) return u;
+  try { const p = PART_PATH[new URL(u).hostname]; return p ? new URL(`../${p}/`, location.href).href : u; } catch { return u; }
+}
+document.querySelectorAll('a[data-part-link]').forEach((a) => { a.href = partUrl(a.href); });
+
 function groupCard(g) {
   const card = el('article', `card hn-card lvl-${g.level}`);
   const head = el('div', 'card-head');
   const title = el('div', 'card-title');
   const name = el('h2', 'name');
-  name.append(link(g.url, g.name));
+  name.append(link(partUrl(g.url), g.name));
   title.append(name, el('span', 'meta', new URL(g.url).hostname));
   head.append(title, badge(g.level === 'up' ? 'up' : g.level));
   card.append(head);
@@ -329,7 +338,8 @@ async function dashboard(nameOf) {
 
   const load = async () => {
     st.m = mSel.value; st.e = eSel.value;
-    setDashState(st);
+    // Bare når Målinger er åpen: ellers ville adressen til en annen fane (et bokmerke til Logg) blitt byttet ut
+    if (tab() === 'malinger') setDashState(st);
     const days = RANGES.find((x) => x[0] === st.r)[2];
     const to = Date.now(), from = to - days * 86400 * 1000;
     const q = new URLSearchParams({ metric: st.m, from: String(from), to: String(to) });
@@ -903,6 +913,8 @@ function traceCopy(x, id) {
 
 function tracePanel() {
   const form = el('form', 'filters trace-form');
+  // Egen melding om ugyldig kode, ikke nettleserens (den vises ikke overalt, blant annet ikke på iPad)
+  form.noValidate = true;
   const label = el('label', null, 'Feilkode');
   const input = el('input');
   Object.assign(input, { name: 'code', autocomplete: 'off', spellcheck: false, required: true, pattern: '[0-9a-fA-F]{8,32}', placeholder: 'f.eks. 3fa9c1d2', inputMode: 'text' });
@@ -936,6 +948,13 @@ function tracePanel() {
 
 function tokenPanel() {
   const w = el('div', 'tokens');
+  // Under den samlede siden stopper skallet token-adressene, og tokenene lages bare på Status sin egen adresse
+  if (UNDER_APP) {
+    const p = el('p', 'quiet', 'Tokenene til API-et og MCP for Status lages og brukes på Status sin egen adresse. ');
+    p.append(link('https://status.hofstad.net/#/avansert/api', 'Åpne API på status.hofstad.net ↗'));
+    w.append(p);
+    return w;
+  }
   const list = el('div');
   const made = el('div', 'token-made');
   made.hidden = true;
@@ -1074,7 +1093,7 @@ function errorDetailView(d, service, action) {
     parts.push(el('h3', 'sub', 'Siste feilkoder'));
     parts.push(table([['Tid'], ['Feilkode'], ['Feiltype'], ['Sted i koden'], ['Versjon'], ['', 'num']], L.recent.map((x) => {
       const a = el('a', null, x.code || '–');
-      if (x.code) { a.href = '#/avansert/logg'; a.addEventListener('click', (ev) => { ev.preventDefault(); const i = $('.trace-form input'); i.value = x.code; $('.trace-form').requestSubmit(); i.scrollIntoView({ block: 'center' }); }); }
+      if (x.code) { a.href = '#/avansert/logg'; a.addEventListener('click', (ev) => { ev.preventDefault(); const f = $('#trace .trace-form'); const i = f.querySelector('input'); i.value = x.code; f.requestSubmit(); i.scrollIntoView({ block: 'center' }); }); }
       return [{ text: when(x.at) }, { node: a }, { text: x.type || '' }, { text: x.place || '' }, { text: x.version || '' },
         { node: copyButton([`Feilkode: ${x.code}`, `Tid: ${when(x.at)}`, `Tjeneste: ${svcName(service)}`, `Hendelse: ${action}`, `Feiltype: ${x.type || ''}`, `Sted i koden: ${x.place || ''}`, `Versjon: ${x.version || ''}`].join('\n'), 'Kopier linjen'), cls: 'num' }];
     })));
@@ -1260,7 +1279,11 @@ async function showAdvanced() {
     $('#adv-updated').textContent = '';
     $('#login').hidden = false;
     $('#adv-title').textContent = 'Avansert';
-    $('#login-denied').hidden = !new URLSearchParams(location.search).has('ingen-tilgang');
+    // Innlogget uten tilgang (403): si det, og ikke vis innloggingsknappen
+    const noAccess = new URLSearchParams(location.search).has('ingen-tilgang') || e.status === 403;
+    $('#login-denied').hidden = !noAccess;
+    $('#login .sso').hidden = noAccess;
+    $('#login-h').textContent = noAccess ? 'Ingen tilgang til Avansert' : 'Logg inn for Avansert';
     if (e.status && e.status !== 403 && e.status !== 401) $('#adv-updated').textContent = `Fikk ikke hentet rapportene. Prøv igjen om litt.${codeText(e)}`;
   }
 }
