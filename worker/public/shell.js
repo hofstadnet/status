@@ -6,7 +6,7 @@
 //   Access med en omdirigering, og menyen er Oversikt og Avansert (der innloggingen er).
 // - Driftsprikken i toppfeltet er det samme som den åpne oversikten (status.json).
 
-const FALLBACK = [{ id: 'oversikt', label: 'Oversikt', href: '#/' }, { id: 'avansert', label: 'Avansert', href: '#/avansert' }];
+const FALLBACK = [{ id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status' }, { id: 'avansert', label: 'Avansert', href: '#/avansert', icon: 'innstillinger' }];
 const HEALTH = { up: 'ok', degraded: 'degraded', down: 'down' };
 
 async function getJson(url) {
@@ -28,16 +28,6 @@ async function health() {
   return HEALTH[s?.overall];
 }
 
-// Menyen merker punktet for siden man står på bare når den lages. Siden bytter visning med #/…, så merket flyttes her.
-function markCurrent() {
-  const here = location.hash.split('?')[0] || '#/';
-  document.querySelectorAll('[data-hn-nav] a[href]').forEach((a) => {
-    const u = new URL(a.href, location.href);
-    if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash) return;
-    if (u.hash === here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  });
-}
-
 async function start() {
   let mod;
   try { mod = await import('./konto/shell/v1/shell.js'); } catch { return; }
@@ -50,8 +40,6 @@ async function start() {
     if (top?.querySelector('.brand')) top.classList.add('top');
     return;
   }
-  markCurrent();
-  window.addEventListener('hashchange', markCurrent);
 }
 
 start();

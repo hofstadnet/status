@@ -18,9 +18,11 @@ const json = (body, status) => new Response(JSON.stringify(body), {
 // på alle sidene. Mangler Konto (lokalt, i testene eller ved feil), får siden tomme filer, så det gamle toppfeltet og
 // fargene i style.css virker som før og nettleseren ikke melder feil. Skriftfilene selv går bare videre til Konto.
 const SHELL = /^\/konto\/shell\/(?:v1\/(?:fonts\/)?)?[a-z0-9-]{1,40}\.(js|css)$/;
+// shell.js i fellespakken får en mountShell som ikke gjør noe, så en side som importerer den, ikke stopper.
+const EMPTY_MOUNT = 'export async function mountShell() { return { me: null }; }\n';
 function emptyShell(path) {
   const js = path.endsWith('.js');
-  return new Response(js ? 'export {};\n' : '', { headers: { 'Content-Type': js ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  return new Response(js ? (path.startsWith('/konto/shell/v1/') ? EMPTY_MOUNT : 'export {};\n') : '', { headers: { 'Content-Type': js ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 export async function konto(req, env, fetcher = fetch) {

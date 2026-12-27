@@ -45,7 +45,7 @@ test('fellespakken v1 får også tomme filer når Konto svikter, og siden har re
   for (const p of ['/konto/shell/v1/shell.js', '/konto/shell/v1/tokens.css', '/konto/shell/v1/shell.css', '/konto/shell/v1/fonts/fonts.css']) {
     const r = await konto(req(p), down);
     assert.equal(r.status, 200, p);
-    assert.equal(await r.text(), p.endsWith('.js') ? 'export {};\n' : '', p);
+    assert.equal(await r.text(), p.endsWith('.js') ? 'export async function mountShell() { return { me: null }; }\n' : '', p);
   }
   // Andre stier enn filene i pakken går rett til Konto
   assert.equal((await konto(req('/konto/shell/v1/../../x.js'), down)).status, 503);
@@ -58,4 +58,5 @@ test('fellespakken v1 får også tomme filer når Konto svikter, og siden har re
   assert.match(html, /<header class="top" data-hn-top>[\s\S]*class="brand"/);
   assert.match(css, /:where\(:root\) \{/);
   assert.match(js, /typeof mod\.mountShell !== 'function'/);
+  assert.equal(await (await konto(req('/konto/shell/chip.js'), down)).text(), 'export {};\n');
 });

@@ -336,10 +336,9 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
 .tokens .mono { font-family: var(--mono); }
 /* Nivåmerket fra Konto (konto/shell/chip.js) */
 /* Med det felles toppfeltet (shell.js): sidemenyen står fast til venstre på PC, og bunnmenyen nederst på mobil.
-   shell.css flytter main. Banneret og bunnteksten flyttes like mye. Fanene i Avansert blir under toppfeltet. */
-body.hn-shell #offline, body.hn-shell footer.foot { margin-left: var(--hn-side-w); }
+   shell.css flytter main og bunnteksten. Banneret flyttes like mye. Fanene i Avansert blir under toppfeltet. */
+body.hn-shell #offline { margin-left: var(--hn-side-w); }
 body.hn-shell .tabs { top: calc(var(--hn-top-h) + 8px); }
 @media (max-width: 860px) {
-  body.hn-shell #offline, body.hn-shell footer.foot { margin-left: 0; }
-  body.hn-shell footer.foot { padding-bottom: calc(var(--hn-bottom-h) + 24px + env(safe-area-inset-bottom)); }
+  body.hn-shell #offline { margin-left: 0; }
 }
