@@ -216,6 +216,20 @@ stien, så Workeren ser de samme adressene som før. Derfor:
   `/status/api`. Publiseringen (`worker.yml`) finner den (navnet `app` og en adresse som slutter på `/status/api`) og
   legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
 
+### Meny, kort og søk til den samlede siden
+
+`/api/produkt/v1/meny`, `kort` og `sok?q=` (`src/produkt.js`) følger kontrakten i
+[hofstadnet/app](https://github.com/hofstadnet/app) (`docs/produkt.md`, beslutning 0003). Skallet henter dem som
+`/status/api/produkt/v1/…` og bygger menyen, «I dag» og søket av svarene. `tests/unit/produkt.test.mjs` sjekker reglene
+i kontrakten.
+
+- De står under `/api/`, bak Access, og Workeren sjekker JWT-en selv. Uten innlogging: 401.
+- Alle som er logget inn, får det den åpne oversikten viser: menypunktet Oversikt, kortet Drift (i orden, problem eller
+  nede, og hvilke sider) og sidene i søket. Kortet blir toppfeltet i «I dag» bare når noe er nede.
+- Bare eieren får fanene i Avansert i menyen, kortet Utløper snart (det som er innenfor varslingsgrensen) og treff på
+  Luftrom, Konto, fanene og det som utløper i søket. Resten av Avansert er som før: bare `/api/v1/…`.
+- Adressene i svarene er relative til delen (`#/avansert/logg`). Søketeksten logges ikke.
+
 ## Kommandoer
 
 | Kommando            | Når                                                                                    |

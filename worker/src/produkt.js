@@ -1,0 +1,124 @@
+// Status som del av den samlede siden (app.hofstad.net): meny, kort og søk etter kontrakten i hofstadnet/app
+// (docs/produkt.md, beslutning 0003). Skallet henter /status/api/produkt/v1/… over bindingen og bygger menyen, «I dag»
+// og søket av svarene.
+//
+// - Svarene ligger under /api/, så Access står foran, og Workeren sjekker innloggingen selv (src/access.js).
+// - Alle som er logget inn, får det samme som den åpne oversikten viser: oppe, problem eller nede per side.
+// - Bare eieren får det Avansert viser: fanene, tjenestene som ikke er åpne, og det som snart utløper.
+// - Bare tekst og tall. Søketeksten logges aldri.
+
+import { openStatus, services } from './read.js';
+import { listExpiry } from './expiry.js';
+
+export const PREFIX = '/api/produkt/v1/';
+export const isProduktPath = (p) => p.startsWith(PREFIX);
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': status === 200 ? 'private, max-age=60' : 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Cf-Access-Jwt-Assertion' },
+});
+
+// Fanene i Avansert (public/app.js), i samme rekkefølge som der. Adressene er relative til delen.
+const ADVANCED = [
+  { id: 'avansert', label: 'Avansert', href: '#/avansert' },
+  { id: 'jobber', label: 'Jobber', href: '#/avansert/jobber' },
+  { id: 'malinger', label: 'Målinger', href: '#/avansert/malinger' },
+  { id: 'kostnad', label: 'Kostnad', href: '#/avansert/kostnad' },
+  { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter' },
+  { id: 'logg', label: 'Logg', href: '#/avansert/logg' },
+];
+const OVERVIEW = { id: 'oversikt', label: 'Oversikt', href: '#/' };
+
+// Navnene på tjenestene som bare vises i Avansert
+const HIDDEN_NAMES = { airspace: 'Luftrom', account: 'Konto' };
+
+const TONE = { up: 'ok', degraded: 'warn', down: 'bad', unknown: 'calm' };
+const LEVEL_TEXT = { up: 'I orden', degraded: 'Problem', down: 'Nede', unknown: 'Ukjent' };
+
+/** Menyen. Høyst 8 punkter, ingen pluss-knapp. */
+export function menu(viewer) {
+  return { v: 1, items: viewer?.owner ? [OVERVIEW, ...ADVANCED] : [OVERVIEW] };
+}
+
+/** Driftskortet av den åpne oversikten (src/open.js). */
+export function driftCard(open) {
+  const level = open?.overall && TONE[open.overall] ? open.overall : 'unknown';
+  const groups = Array.isArray(open?.groups) ? open.groups : [];
+  const bad = groups.filter((g) => g.level === 'down' || g.level === 'degraded');
+  let note;
+  if (level === 'up') note = 'Alle sidene virker';
+  else if (level === 'unknown') note = open?.last_known ? `Ingen ferske sjekker. Sist: ${LEVEL_TEXT[open.last_known] || 'ukjent'}` : 'Ingen ferske sjekker';
+  else note = bad.length ? `${LEVEL_TEXT[level]}: ${bad.map((g) => String(g.name)).join(', ')}` : LEVEL_TEXT[level];
+  const card = { id: 'drift', title: 'Drift', kind: 'status', tone: TONE[level], note: note.slice(0, 120), href: '#/',
+    priority: level === 'down' ? 90 : level === 'degraded' ? 70 : level === 'unknown' ? 30 : 10 };
+  if (level === 'down') Object.assign(card, { hero: true, action: { label: 'Se status', href: '#/' } });
+  return card;
+}
+
+/** Det som utløper innenfor varslingsgrensen, eller er utløpt (bare eieren). Null når ingenting haster. */
+export function expiryCard(items) {
+  const due = (items || []).filter((i) => i.days_left != null && i.days_left <= (i.notify_days ?? 45));
+  if (!due.length) return null;
+  const soonest = due[0].days_left;
+  return {
+    id: 'utloper', title: 'Utløper snart', kind: 'list', href: '#/avansert/avhengigheter',
+    priority: soonest < 0 ? 85 : soonest <= 7 ? 75 : 40,
+    rows: due.slice(0, 5).map((i) => ({
+      label: String(i.name).slice(0, 80),
+      value: i.days_left < 0 ? 'utløpt' : i.days_left === 0 ? 'i dag' : `${i.days_left} d`,
+      tone: i.days_left <= 7 ? 'bad' : 'warn',
+    })),
+  };
+}
+
+/** Kortene til «I dag». Høyst 3, og høyst ett med hero. */
+export function cards(viewer, open, expiry) {
+  const list = [driftCard(open)];
+  if (viewer?.owner) { const e = expiryCard(expiry); if (e) list.push(e); }
+  return { v: 1, cards: list.slice(0, 3) };
+}
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/æ/g, 'ae').replace(/ø/g, 'o').replace(/å/g, 'a');
+
+/** Søket: sidene i oversikten for alle, og fanene, de skjulte tjenestene og det som utløper for eieren. Høyst 8 treff. */
+export function search(viewer, q, open, expiry, hidden = []) {
+  const n = norm(q).trim();
+  const hits = [];
+  const add = (label, hit) => { if (hits.length < 8 && norm(label).includes(n)) hits.push({ label: String(label).slice(0, 80), ...hit }); };
+  for (const g of open?.groups || []) add(g.name, { kind: 'tjeneste', sub: `Status · ${LEVEL_TEXT[g.level] || 'Ukjent'}`, href: '#/' });
+  if (viewer?.owner) {
+    for (const s of hidden) add(HIDDEN_NAMES[s] || s, { kind: 'tjeneste', sub: 'Status · Avansert', href: '#/avansert/jobber' });
+    for (const t of ADVANCED) add(t.label, { kind: 'side', sub: 'Status · Avansert', href: t.href });
+    for (const i of expiry || []) add(i.name, { kind: 'utløp', sub: i.days_left == null ? 'Utløper ikke' : i.days_left < 0 ? 'Utløpt' : `Utløper om ${i.days_left} d`, href: `#/avansert/avhengigheter?punkt=${encodeURIComponent(i.id)}` });
+  }
+  return { v: 1, hits };
+}
+
+const loaders = {
+  open: (env) => openStatus(env),
+  expiry: (env) => listExpiry(env.STATUS_DB),
+};
+
+/**
+ * GET /api/produkt/v1/meny, kort og sok?q=. viewer er { email, owner } fra src/access.js, eller null.
+ * load kan byttes ut i testene.
+ */
+export async function produkt(req, env, viewer, load = loaders) {
+  if (!viewer) return json({ error: 'Ikke innlogget' }, 401);
+  if (req.method !== 'GET') return json({ error: 'Ikke tillatt' }, 405);
+  const url = new URL(req.url);
+  const what = url.pathname.slice(PREFIX.length);
+  if (what === 'meny') return json(menu(viewer));
+  if (what === 'kort') {
+    const [open, expiry] = await Promise.all([load.open(env), viewer.owner ? load.expiry(env) : null]);
+    return json(cards(viewer, open, expiry));
+  }
+  if (what === 'sok') {
+    const q = (url.searchParams.get('q') || '').slice(0, 100);
+    if (q.trim().length < 2) return json({ error: 'Søket må ha minst 2 tegn' }, 400);
+    const [open, expiry] = await Promise.all([load.open(env), viewer.owner ? load.expiry(env) : null]);
+    const shown = new Set((open?.groups || []).map((g) => g.id));
+    return json(search(viewer, q, open, expiry, services(env).filter((s) => !shown.has(s))));
+  }
+  return json({ error: 'Ikke funnet' }, 404);
+}
