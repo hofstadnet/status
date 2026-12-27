@@ -29,6 +29,7 @@ med en gang.
 | Flylogg               | https://flights.hofstad.net/              |
 | Flylogg (API)         | https://flights.hofstad.net/api/v1/health |
 | Været                 | https://wx.hofstad.net/                   |
+| Samlet side           | https://app.hofstad.net/                  |
 
 Flylogg (API) regnes som nede også når svaret ikke har `"ok":true`, altså når en fast jobb eller feilraten ikke er
 i orden (`__dangerous__body_down_if_text_missing`).
