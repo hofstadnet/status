@@ -18,15 +18,16 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': status === 200 ? 'private, max-age=60' : 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Cf-Access-Jwt-Assertion' },
 });
 
-// Fanene i Avansert (public/app.js), i samme rekkefølge som der. Adressene er relative til delen. icon er navnet på
+// Fanene i Avansert (public/app.js), i samme rekkefølge som der, alle sammen (sidemenyen erstatter faneraden). Adressene er relative til delen. icon er navnet på
 // ikonet i fellespakken (konto/shell/v1/icons.js).
 const ADVANCED = [
-  { id: 'avansert', label: 'Avansert', href: '#/avansert', icon: 'innstillinger' },
+  { id: 'tjenester', label: 'Tjenester', href: '#/avansert', icon: 'liste' },
   { id: 'jobber', label: 'Jobber', href: '#/avansert/jobber', icon: 'tid' },
   { id: 'malinger', label: 'Målinger', href: '#/avansert/malinger', icon: 'graf' },
-  { id: 'kostnad', label: 'Kostnad', href: '#/avansert/kostnad', icon: 'graf' },
-  { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter', icon: 'liste' },
+  { id: 'kostnad', label: 'Bruk og kostnad', href: '#/avansert/kostnad', icon: 'graf' },
+  { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter', icon: 'stjerne' },
   { id: 'logg', label: 'Logg', href: '#/avansert/logg', icon: 'logg' },
+  { id: 'api', label: 'API', href: '#/avansert/api', icon: 'innstillinger' },
 ];
 const OVERVIEW = { id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status' };
 

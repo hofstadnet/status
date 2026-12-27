@@ -237,7 +237,9 @@ i kontrakten.
 - De står under `/api/`, bak Access, og Workeren sjekker JWT-en selv. Uten innlogging: 401.
 - Alle som er logget inn, får det den åpne oversikten viser: menypunktet Oversikt, kortet Drift (i orden, problem eller
   nede, og hvilke sider) og sidene i søket. Kortet blir toppfeltet i «I dag» bare når noe er nede.
-- Bare eieren får fanene i Avansert i menyen, kortet Utløper snart (det som er innenfor varslingsgrensen) og treff på
+- Bare eieren får alle fanene i Avansert i menyen (Tjenester, Jobber, Målinger, Bruk og kostnad, Avhengigheter, Logg,
+  API). Da skjules faneraden på siden, så det ikke blir to menyer (`hn-menu-tabs`). Uten det felles toppfeltet står
+  faneraden som før. Videre får bare eieren kortet Utløper snart (det som er innenfor varslingsgrensen) og treff på
   Luftrom, Konto, fanene og det som utløper i søket. Resten av Avansert er som før: bare `/api/v1/…`.
 - Adressene i svarene er relative til delen (`#/avansert/logg`). Søketeksten logges ikke.
 
