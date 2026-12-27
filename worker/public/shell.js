@@ -39,6 +39,9 @@ async function start() {
   // det stilen tilbake
   try { await mod.mountShell({ part: 'status', items: list, health }); } catch { /* reserven under */ }
   if (!document.body.classList.contains('hn-shell') && top?.querySelector('.brand')) top.classList.add('top');
+  // Har menyen alle fanene i Avansert (bare eieren), er faneraden på siden dobbelt og skjules (style.css). På mobil
+  // står de samme fanene i bunnmenyen og under Mer.
+  else if (list.some((i) => i.id === 'jobber')) document.body.classList.add('hn-menu-tabs');
 }
 
 start();

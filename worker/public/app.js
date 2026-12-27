@@ -490,7 +490,6 @@ function usagePanel(u, missing) {
   const box = el('div', 'usage');
   if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
   if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
-  box.append(tabLink('kostnad', 'Hva dette koster, og prognosen fram i tid, står under Kostnad'));
   const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : countText(v));
   const rows = u.items.map((it) => {
     const shareUsed = it.used / it.limit, shareProj = it.projected == null ? null : it.projected / it.limit;
@@ -656,7 +655,6 @@ function costPanel(c, missing) {
   if (b.over) card.append(el('p', 'health', `Anslaget for måneden er over budsjettet på ${usd(b.amount)}.`));
   card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra. Anslaget bruker snittet av de siste 7 dagene for resten av måneden.`));
   w.append(card);
-  w.append(tabLink('metning', 'Bruken mot grensene dag for dag står under Metning'));
 
   w.append(el('h3', 'sub', 'Prognose fram i tid'));
   w.append(forecastPanel());
@@ -1271,15 +1269,16 @@ async function showAdvanced() {
 function view() { return location.hash.startsWith('#/avansert') ? 'advanced' : 'overview'; }
 
 // Underfanene i Avansert har egne adresser (#/avansert/jobber og så videre), så de kan lenkes til og bokmerkes
-const TABS = ['oversikt', 'jobber', 'malinger', 'metning', 'kostnad', 'avhengigheter', 'logg', 'api'];
-function tab() { const t = (location.hash.split('?')[0].split('/')[2]) || 'oversikt'; return TABS.includes(t) ? t : 'oversikt'; }
+// Metning og Kostnad er én fane (Bruk og kostnad). Gamle lenker til #/avansert/metning går dit.
+const TABS = ['oversikt', 'jobber', 'malinger', 'kostnad', 'avhengigheter', 'logg', 'api'];
+function tab() { let t = (location.hash.split('?')[0].split('/')[2]) || 'oversikt'; if (t === 'metning') t = 'kostnad'; return TABS.includes(t) ? t : 'oversikt'; }
 function showTab() {
   const t = tab();
   document.querySelectorAll('#advanced .tab').forEach((s) => { s.hidden = s.dataset.tab !== t; });
   document.querySelectorAll('#adv-tabs a').forEach((a) => { if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('#adv-tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  const name = $('#adv-tabs a[aria-current]')?.textContent || 'Avansert';
-  document.title = `${t === 'oversikt' ? 'Avansert' : name} · Status · hofstad.net`;
+  const name = $('#adv-tabs a[aria-current]')?.textContent || 'Tjenester';
+  document.title = `${name} · Status · hofstad.net`;
 }
 
 async function render() {

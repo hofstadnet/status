@@ -339,6 +339,7 @@ h3.sub { margin: 22px 0 8px; font-size: 16px; }
    shell.css flytter main og bunnteksten. Banneret flyttes like mye. Fanene i Avansert blir under toppfeltet. */
 body.hn-shell #offline { margin-left: var(--hn-side-w); }
 body.hn-shell .tabs { top: calc(var(--hn-top-h) + 8px); }
+body.hn-shell.hn-menu-tabs #adv-tabs { display: none !important; }
 @media (max-width: 860px) {
   body.hn-shell #offline { margin-left: 0; }
 }
