@@ -358,3 +358,5 @@ body.hn-shell.hn-menu-tabs #adv-tabs { display: none !important; }
 .page-title { margin: 8px 4px 18px; font: 700 clamp(24px, 3vw, 30px)/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); }
 /* Konto og Logg ut står i menyen og kortet nederst i den når det felles toppfeltet er lastet */
 body.hn-shell #account-links { display: none !important; }
+/* Avansert i bunnteksten er for den som ikke er logget inn. Med menyen står Avansert der. */
+body.hn-shell.hn-menu-tabs #adv-link { display: none !important; }

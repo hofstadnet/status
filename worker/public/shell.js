@@ -3,10 +3,10 @@
 // toppfeltet i index.html står igjen som før. Siden virker altså også når Konto eller den samlede siden er nede.
 //
 // - Menypunktene er de samme som api/produkt/v1/meny (src/produkt.js) gir den innloggede. Uten innlogging svarer
-//   Access med en omdirigering, og menyen er Oversikt og Avansert (der innloggingen er).
+//   Access med en omdirigering, og da er det bare toppfeltet, som på de andre åpne sidene. Avansert (med innloggingen)
+//   nås da fra lenken i bunnteksten.
 // - Driftsprikken i toppfeltet er det samme som den åpne oversikten (status.json).
 
-const FALLBACK = [{ id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status', group: 'Drift' }, { id: 'avansert', label: 'Avansert', href: '#/avansert', icon: 'innstillinger', group: 'Avansert' }];
 const HEALTH = { up: 'ok', degraded: 'degraded', down: 'down' };
 
 async function getJson(url) {
@@ -20,7 +20,7 @@ async function getJson(url) {
 
 async function items() {
   const b = await getJson('api/produkt/v1/meny');
-  return Array.isArray(b?.items) && b.items.length ? b.items : FALLBACK;
+  return Array.isArray(b?.items) ? b.items : [];
 }
 
 async function health() {

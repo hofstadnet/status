@@ -220,7 +220,7 @@ stien, så Workeren ser de samme adressene som før. Derfor:
 
 Siden bruker fellespakken fra Konto (`konto/shell/v1/`, kontrakten i hofstadnet/account): `tokens.css` (farger,
 skrifter, bakgrunn), `shell.css` og `shell.js`. `public/shell.js` henter menypunktene fra `api/produkt/v1/meny` (uten
-innlogging: Oversikt og Avansert), og driftsprikken fra `status.json`, og kaller `mountShell`. Toppfeltet får bytteren
+innlogging: ingen punkter, bare toppfeltet, og Avansert nås fra bunnteksten), og driftsprikken fra `status.json`, og kaller `mountShell`. Toppfeltet får bytteren
 mellom delene personen har, nivåmerket, tema og Konto; menyen er sidemeny på PC og bunnmeny på mobil.
 
 Svarer ikke Konto, gir `src/konto.js` tomme filer. Da står det gamle toppfeltet i `index.html` igjen, og fargene i
