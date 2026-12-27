@@ -72,7 +72,7 @@ const HERO = {
 };
 
 function groupCard(g) {
-  const card = el('article', `card lvl-${g.level}`);
+  const card = el('article', `card hn-card lvl-${g.level}`);
   const head = el('div', 'card-head');
   const title = el('div', 'card-title');
   const name = el('h2', 'name');
@@ -130,7 +130,7 @@ function incidentRow(i) {
 async function showOverview() {
   const s = await getJson('status.json');
   const hero = $('#hero');
-  hero.className = `hero lvl-${s.overall}`;
+  hero.className = `hero hn-hero lvl-${s.overall}`;
   hero.querySelector('.sym').textContent = (LEVEL[s.overall] || LEVEL.unknown)[0];
   $('#hero-text').textContent = HERO[s.overall] || HERO.unknown;
   const bad = s.groups.filter((g) => g.level !== 'up').map((g) => g.name);
@@ -647,7 +647,7 @@ function costPanel(c, missing) {
   if (!c) { w.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return w; }
   NOK = c.nok || null;
   const b = c.budget;
-  const card = el('article', `card lvl-${b.over ? 'degraded' : 'up'}`);
+  const card = el('article', `card hn-card lvl-${b.over ? 'degraded' : 'up'}`);
   const dl = el('dl', 'figs');
   dl.append(fig('Hittil i måneden', usd(c.used)), fig('Anslag for måneden', usd(c.projected)),
     fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));
@@ -1163,7 +1163,7 @@ function table(head, rows) {
 
 function serviceCard(s) {
   const r = s.report;
-  const card = el('article', `card lvl-${s.shown === 'ok' ? 'up' : s.shown}`);
+  const card = el('article', `card hn-card lvl-${s.shown === 'ok' ? 'up' : s.shown}`);
   const head = el('div', 'card-head');
   const title = el('div', 'card-title');
   title.append(el('h2', 'name', svcName(s.service)),

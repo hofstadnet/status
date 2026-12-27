@@ -66,14 +66,15 @@ svg { flex: none; }
 
 /* Kortene (som i wx) */
 .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-.card { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); padding: 14px 16px 14px 20px;
-  display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); overflow: hidden; }
+/* Flaten, kanten og skyggen kommer fra hn-card i fellespakken. Det i :where() er reserve når Konto svikter. */
+:where(.card) { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--R); padding: 14px 16px 14px 20px; box-shadow: var(--shadow); }
+.card { position: relative; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--rule); }
 .card.lvl-up::before, .card.lvl-ok::before { background: var(--ok); }
 .card.lvl-degraded::before { background: var(--warn); }
 .card.lvl-down::before { background: var(--bad); }
 .card.lvl-silent::before, .card.lvl-unknown::before { background: repeating-linear-gradient(180deg, var(--soft) 0 6px, transparent 6px 12px); }
-:root[data-theme="dark"] .card { background: linear-gradient(180deg, #15232D, var(--surface)); }
+:where(:root[data-theme="dark"] .card) { background: linear-gradient(180deg, #15232D, var(--surface)); }
 .card-head { display: flex; align-items: flex-start; gap: 10px; }
 .card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .card .name { margin: 0; font: 700 19px/1.2 var(--display); letter-spacing: -.02em; text-transform: none; color: var(--ink); }
@@ -90,10 +91,14 @@ svg { flex: none; }
 .lvl.small { font-size: 12.5px; padding: 2px 9px; }
 
 /* Oppsummeringen øverst */
-.hero { margin: 8px 0 18px; padding: clamp(18px, 4vw, 32px); border-radius: 24px; color: #C9D6E2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
+/* Helten er hn-hero i fellespakken (marine flate, to lys, stor tittel). Status har ikke noe innloggingskort ved siden av,
+   så tittelen og teksten står under hverandre. Det i :where() er reserve når Konto svikter. */
+:where(.hero) { padding: clamp(18px, 4vw, 32px); border-radius: 24px; color: #C9D6E2;
   background: radial-gradient(900px 500px at 85% -20%, #2C6B8C 0%, transparent 60%), radial-gradient(700px 420px at -10% 120%, #3E6E2A 0%, transparent 55%), var(--marine); }
-.hero h1 { color: #fff; font-size: clamp(26px, 4.2vw, 40px); line-height: 1.1; margin: 0; flex: 1 1 320px; }
-.hero p { margin: 0; }
+:where(.hero h1) { color: #fff; font-size: clamp(26px, 4.2vw, 40px); line-height: 1.1; margin: 0; }
+.hero { margin: 8px 0 18px; }
+.hero.hn-hero { grid-template-columns: 1fr; gap: 0; }
+:where(.hero p) { margin: 0; }
 .hero .sym { display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; margin-right: 10px; border-radius: 50%; font-size: .8em; vertical-align: .08em; }
 .hero.lvl-up .sym { background: var(--lime); color: var(--marine); }
 .hero.lvl-degraded .sym { background: #F7C66B; color: #3A2A0E; }
@@ -131,7 +136,9 @@ td.num, th.num { text-align: right; }
 .table-wrap { overflow-x: auto; }
 
 /* Innloggingen til den avanserte delen (som forsiden i wx) */
-.login-card { max-width: 460px; margin: 12px auto; background: var(--surface); color: var(--text); padding: 28px; border-radius: 22px; display: grid; gap: 12px; border: 1px solid var(--rule); box-shadow: var(--shadow-hi); }
+/* Kortet er hn-login i fellespakken. Det i :where() er reserve. */
+:where(.login-card) { background: var(--surface); color: var(--text); padding: 28px; border-radius: 22px; display: grid; gap: 12px; border: 1px solid var(--rule); box-shadow: var(--shadow-hi); }
+.login-card { max-width: 460px; margin: 12px auto; }
 .login-card h2 { font: 700 20px/1.2 var(--display); text-transform: none; letter-spacing: -.01em; color: var(--ink); margin: 0 0 4px; }
 .login-card p { margin: 0; }
 .login-card .fine { font-size: 14px; color: var(--soft); }
@@ -343,3 +350,6 @@ body.hn-shell.hn-menu-tabs #adv-tabs { display: none !important; }
 @media (max-width: 860px) {
   body.hn-shell #offline { margin-left: 0; }
 }
+
+/* Med finishen fra fellespakken (hn-card) viser kortene nivået med merket øverst til høyre, ikke med en farget strek. */
+.card.hn-card::before { display: none; }
