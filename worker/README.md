@@ -208,6 +208,9 @@ stien, så Workeren ser de samme adressene som før. Derfor:
   `tests/unit/basepath.test.mjs` stopper adresser fra roten.
 - Svar som sender videre, har relativ `Location` (`../#/avansert` fra `/api/login`).
 - Unntak: `/cdn-cgi/access/…` hører til innloggingen på verten og står fra roten.
+- Den samlede siden app.hofstad.net ([hofstadnet/app](https://github.com/hofstadnet/app)) har en egen Access-app foran
+  `/status/api`. Publiseringen (`worker.yml`) finner den (navnet `app` og en adresse som slutter på `/status/api`) og
+  legger aud-en til i `ACCESS_AUD`. Finnes den ikke, er alt som før.
 
 ## Kommandoer
 
