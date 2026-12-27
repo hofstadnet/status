@@ -56,11 +56,18 @@ export async function accessEmail(req, env, fetcher = fetch) {
 
 export const list = (s) => String(s || '').split(/[;,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
-/** Gir { email, owner: true } for eieren, ellers null. */
-export async function userFor(req, env, fetcher = fetch) {
+/** Gir { email, owner } for alle som er logget inn, ellers null. Bare til svarene som viser det samme som den åpne
+ * oversikten (src/produkt.js). Alt annet bruker userFor. */
+export async function viewerFor(req, env, fetcher = fetch) {
   let email = await accessEmail(req, env, fetcher);
   // Bare lokalt (wrangler dev): testbruker fra .dev.vars
   if (!email && env.DEV_USER && new URL(req.url).hostname === 'localhost') email = String(env.DEV_USER).toLowerCase();
   if (!email) return null;
-  return list(env.OWNER_EMAIL).includes(email) ? { email, owner: true } : null;
+  return { email, owner: list(env.OWNER_EMAIL).includes(email) };
+}
+
+/** Gir { email, owner: true } for eieren, ellers null. */
+export async function userFor(req, env, fetcher = fetch) {
+  const v = await viewerFor(req, env, fetcher);
+  return v?.owner ? v : null;
 }

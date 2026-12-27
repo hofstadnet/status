@@ -12,7 +12,8 @@ import { tokenAdmin, tokenRoutes, isTokenPath, cleanTokens } from './tokenapi.js
 import { log, logError } from './log.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { userFor } from './access.js';
+import { userFor, viewerFor } from './access.js';
+import { isProduktPath, produkt } from './produkt.js';
 import { isKontoPath, konto } from './konto.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
@@ -115,6 +116,8 @@ export default {
       if (url.pathname === ROTATION_PATH) return await handleRotation(req, env, { log });
       // Den felles kontoen (src/konto.js), før resten av API-et
       if (isKontoPath(url.pathname)) return await konto(req, env);
+      // Meny, kort og søk til den samlede siden (src/produkt.js). Alle innloggede får det den åpne oversikten viser.
+      if (isProduktPath(url.pathname)) return await produkt(req, env, await viewerFor(req, env));
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, trace);
       if (url.pathname === '/status.json' && (req.method === 'GET' || req.method === 'HEAD')) {
         return new Response(req.method === 'HEAD' ? null : await openStatus(env), {
