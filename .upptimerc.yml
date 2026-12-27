@@ -43,6 +43,10 @@ sites:
   - name: Været
     url: https://wx.hofstad.net/
     icon: https://hofstadnet.github.io/status/favicon.svg
+  # Den samlede siden (hofstadnet/app, prøve). Forsiden er åpen; delene sjekkes på sine egne adresser.
+  - name: Samlet side
+    url: https://app.hofstad.net/
+    icon: https://hofstadnet.github.io/status/favicon.svg
 
 status-website:
   # Uten eget domene: reservesiden ligger under repoets adresse på GitHub Pages

@@ -32,6 +32,7 @@ export const TARGETS = [
   // «ok» i svaret er false når en fast jobb eller feilraten ikke er i orden. Det gir «problem», ikke «nede»
   { slug: 'flylogg-api', name: 'Flylogg (API)', url: 'https://flights.hofstad.net/api/v1/health', expect: '"ok":true' },
   { slug: 'vaeret', name: 'Været', url: 'https://wx.hofstad.net/' },
+  { slug: 'samlet-side', name: 'Samlet side', url: 'https://app.hofstad.net/' },
 ];
 
 const hostOf = (u, base) => { try { return new URL(u, base).hostname; } catch { return null; } };
