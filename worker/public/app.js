@@ -968,75 +968,22 @@ function tracePanel() {
 
 // ---- API og MCP med token (src/tokenapi.js) ----
 
-// Skriving til API-et: sendJson står over, under Avhengigheter.
-
+// Tokenene lages i Konto (Konto › Tokener), ikke her. Panelet forklarer bare hvordan de brukes.
 function tokenPanel() {
   const w = el('div', 'tokens');
-  // Under den samlede siden stopper skallet token-adressene, og tokenene lages bare på Status sin egen adresse
-  if (UNDER_APP) {
-    const p = el('p', 'quiet', 'Tokenene til API-et og MCP for Status lages og brukes på Status sin egen adresse. ');
-    p.append(link('https://status.hofstad.net/#/avansert/api', 'Åpne API på status.hofstad.net ↗'));
-    w.append(p);
-    return w;
-  }
-  const list = el('div');
-  const made = el('div', 'token-made');
-  made.hidden = true;
-  const form = el('form', 'filters trace-form');
-  const nameL = el('label', null, 'Navn');
-  const name = el('input');
-  Object.assign(name, { name: 'name', maxLength: 60, placeholder: 'f.eks. Claude på PC-en', autocomplete: 'off' });
-  nameL.append(name);
-  const daysL = el('label', null, 'Gyldig i');
-  const days = el('select');
-  for (const d of [7, 30, 90, 365]) { const o = el('option', null, d === 365 ? '1 år' : `${d} dager`); o.value = String(d); if (d === 90) o.selected = true; days.append(o); }
-  daysL.append(days);
-  const btn = el('button', 'btn', 'Lag token'); btn.type = 'submit';
-  form.append(nameL, daysL, btn);
-  const msg = el('p', 'quiet');
-
-  const load = async () => {
-    try {
-      const r = await getJson('api/v1/tokens');
-      if (!r.tokens.length) { list.replaceChildren(el('p', 'quiet', 'Ingen tokener ennå.')); return; }
-      list.replaceChildren(table([['Navn'], ['Token'], ['Laget'], ['Utløper'], ['Sist brukt'], ['Kall i dag', 'num'], ['', 'num']], r.tokens.map((t) => {
-        const del = el('button', 'btn small copy', 'Trekk tilbake'); del.type = 'button';
-        del.setAttribute('aria-label', `Trekk tilbake ${t.name}`);
-        del.addEventListener('click', async () => {
-          del.disabled = true;
-          try { await sendJson(`api/v1/tokens/${t.id}`, 'DELETE'); await load(); } catch (e) { msg.textContent = `Fikk ikke trukket tilbake tokenet: ${e.message}`; del.disabled = false; }
-        });
-        const expired = t.expires_at < Date.now();
-        return [{ text: t.name }, { text: t.hint, cls: 'mono' }, { text: when(t.created_at) }, { text: expired ? 'Utløpt' : when(t.expires_at) },
-          { text: t.last_used ? when(t.last_used) : 'Aldri' }, { text: String(t.calls_today ?? 0), cls: 'num' }, { node: del, cls: 'num' }];
-      })));
-    } catch (e) { list.replaceChildren(el('p', 'quiet', `Fikk ikke hentet tokenene.${codeText(e)}`)); }
-  };
-
-  form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    btn.disabled = true; msg.textContent = '';
-    try {
-      const t = await sendJson('api/v1/tokens', 'POST', { name: name.value, days: Number(days.value) });
-      const origin = location.origin;
-      const config = JSON.stringify({ mcpServers: { 'hofstadnet-status': { type: 'http', url: `${origin}/mcp`, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
-      const code = el('code', 'mono token-value', t.token);
-      const pre = el('pre', 'token-config', config);
-      made.replaceChildren(el('p', 'health', 'Tokenet vises bare nå. Kopier det før du går videre.'), code, copyButton(t.token, 'Kopier tokenet'),
-        el('p', 'quiet', 'Oppsett for en MCP-klient:'), pre, copyButton(config, 'Kopier oppsettet for MCP'));
-      made.hidden = false;
-      name.value = '';
-      await load();
-    } catch (e) { msg.textContent = `Fikk ikke laget tokenet: ${e.message}`; } finally { btn.disabled = false; }
-  });
-
+  // Under den samlede siden stopper skallet token-adressene, og Konto › Tokener brukes på Status sin egen adresse
+  const own = UNDER_APP ? 'https://status.hofstad.net/' : `${location.origin}/`;
+  const p = el('p');
+  p.append('Tokenene til API-et og MCP lages, vises og trekkes tilbake i kontoen, felles for sidene: ',
+    link(`${own}konto/tokener`, UNDER_APP ? 'Konto › Tokener på status.hofstad.net ↗' : 'Konto › Tokener'));
+  const config = JSON.stringify({ mcpServers: { 'hofstadnet-status': { type: 'http', url: `${own}mcp`, headers: { Authorization: 'Bearer hn_…' } } } }, null, 2);
   const help = el('div', 'quiet');
   help.append(
-    el('p', null, `Tokenet gir bare lesing av det samme som Avansert viser: tilstand og årsak, jobber, logg, feil og feilkoder, målinger, bruk, kostnad og prognose. Aldri hvem.`),
-    el('p', null, `REST: GET ${location.origin}/token/v1/status, /services, /errors?service=&action=, /trace/{feilkode}, /forecast, /metrics og /series?metric=. MCP: POST ${location.origin}/mcp.`),
-    el('p', null, 'Send «Authorization: Bearer stt_…». Høyst 60 kall i minuttet og 2000 i døgnet per token. Tokenet virker bare så lenge du er eier, og slettes 30 dager etter at det utløper.'));
-  w.append(form, msg, made, list, help);
-  load();
+    el('p', null, 'Tokenet gir bare lesing av det samme som Avansert viser: tilstand og årsak, jobber, logg, feil og feilkoder, målinger, bruk, kostnad og prognose. Aldri hvem.'),
+    el('p', null, `REST: GET ${own}token/v1/status, /services, /errors?service=&action=, /trace/{feilkode}, /forecast, /metrics og /series?metric=. MCP: POST ${own}mcp.`),
+    el('p', null, 'Send «Authorization: Bearer hn_…». Høyst 60 kall i minuttet og 2000 i døgnet per token. Tokenet virker bare for eieren, og bare med API eller MCP for Status i Konto.'),
+    el('p', null, 'Oppsett for en MCP-klient (sett inn tokenet):'));
+  w.append(p, help, el('pre', 'token-config', config), copyButton(config, 'Kopier oppsettet for MCP'));
   return w;
 }
 

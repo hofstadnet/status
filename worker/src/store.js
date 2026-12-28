@@ -4,7 +4,8 @@
 // - reports: siste rapport per tjeneste (renset av src/contract.js) og når den kom.
 // - report_log: tilstanden ved hver rapport i 30 dager, til oppetiden i den innloggede delen.
 // - probe_hour, probe_day: Workerens egne sjekker per time (8 dager) og per døgn (400 dager), src/probe.js.
-// - api_tokens: tokenene til API-et og MCP, bare SHA-256 av tokenet (src/tokenapi.js).
+// - api_tokens: brukes ikke lenger. Status lager ikke egne tokener (tokenene kommer fra Konto). Tabellen lages ikke i
+//   nye databaser, og en gammel (tom i drift i desember 2026) får stå urørt.
 // - app_kv: det åpne sammendraget fra Upptime (src/upptime.js) og fra de egne sjekkene (probe_state, probes).
 
 import { shownState, silentAfter, REPORT_EVERY_MS } from './contract.js';
@@ -29,8 +30,6 @@ export async function ensureSchema(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS probe_hour (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
     db.prepare('CREATE TABLE IF NOT EXISTS probe_day (slug TEXT NOT NULL, t INTEGER NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, ms_sum INTEGER NOT NULL, ms_n INTEGER NOT NULL, PRIMARY KEY (slug, t))'),
     db.prepare('CREATE TABLE IF NOT EXISTS app_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL)'),
-    // Tokenene til API-et og MCP (src/tokenapi.js). Samme kolonner som i Været og Flylogg, så de kan samles senere.
-    db.prepare('CREATE TABLE IF NOT EXISTS api_tokens (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, hash TEXT NOT NULL UNIQUE, hint TEXT, scope TEXT NOT NULL DEFAULT \'read\', created_at INTEGER, expires_at INTEGER, last_used INTEGER, calls INTEGER, calls_day TEXT)'),
     // Dagskvoten for tokenene fra den felles kontoen (hn_…, src/tokenapi.js). id er tokenets id hos Konto, ikke tokenet.
     db.prepare('CREATE TABLE IF NOT EXISTS konto_token_calls (id TEXT PRIMARY KEY, day TEXT NOT NULL, calls INTEGER NOT NULL)'),
     // Det som utløper (src/expiry.js). Fasit for lista.

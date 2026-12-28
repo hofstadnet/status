@@ -8,7 +8,7 @@
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
 import { servicesData, errorsData, traceData, forecastData, metricsData, services } from './read.js';
-import { tokenAdmin, tokenRoutes, isTokenPath, cleanTokens } from './tokenapi.js';
+import { tokenRoutes, isTokenPath } from './tokenapi.js';
 import { log, logError } from './log.js';
 import { traceFrom, traceFields, shortId } from './trace.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -59,10 +59,9 @@ async function handleApi(req, env, trace) {
   if (req.method === 'GET' && path === '/api/login') {
     return new Response(null, { status: 302, headers: { Location: user ? '../#/avansert' : '../?ingen-tilgang#/avansert', 'Cache-Control': 'no-store' } });
   }
-  // Bare eieren. userFor gir bare eieren i dag, men sjekken står her også, så en ny tilgangsliste ikke åpner Avansert.
+  // Bare eieren (unntaket for eieren, src/access.js). Konto avgjør ikke Avansert. Sjekken står her også, så en endring i
+  // userFor ikke åpner Avansert.
   if (!user?.owner) return json({ error: 'Ingen tilgang' }, 403);
-  // Tokenene til API-et og MCP (src/tokenapi.js): eieren lager, ser og trekker tilbake
-  if (path === '/api/v1/tokens' || path.startsWith('/api/v1/tokens/')) return tokenAdmin(req, env, user, path);
   // Det som utløper: eieren endrer lista i Avansert. Bare fra siden selv (Origin), så en annen side ikke kan sende
   // skjemaet med innloggingen til eieren.
   const ex = /^\/api\/v1\/expiry(?:\/([a-z0-9-]{1,60}))?$/.exec(path);
@@ -175,7 +174,6 @@ export default {
       }
       if (hour === 3 && minute < 5) {
         await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB);
-        try { const t = await cleanTokens(env); log('hofstadnet.token.clean', { 'hofstadnet.token.expired': t.expired, 'hofstadnet.token.no_access': t.no_access }); } catch (e) { logError('hofstadnet.token.clean', e); }
       }
       // Varsel på e-post om det som snart utløper, kl. 07 UTC
       if (hour === 7 && minute < 5) {
