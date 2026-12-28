@@ -264,6 +264,21 @@ i kontrakten.
   Luftrom, Konto, fanene og det som utløper i søket. Resten av Avansert er som før: bare `/api/v1/…`.
 - Adressene i svarene er relative til delen (`#/avansert/logg`). Søketeksten logges ikke.
 
+## Arkitektur (Avansert › Arkitektur)
+
+Fanen tegner hele HofstadNET: tjenestene med flytene (kall, innlogging, innhenting, til Status og sikkerhetskopi),
+datamodellen med de viktigste tingene i hver tjeneste og koblingene mellom dem, og et kort per tjeneste med hva den gjør,
+hva den eier, hva den bruker og når den kjører. Svaret kommer fra `/api/v1/architecture` (bare eieren).
+
+- `scripts/arkitektur.mjs` leser koden i alle repoene (wrangler.jsonc, `CREATE TABLE` i koden, `EXT_TABLES` i Flylogg,
+  arbeidsflytene og `offsite.json` i operations) og skriver `src/arkitektur-data.js`. Bare navn: ingen adresser, id-er,
+  verdier eller data. Kjør det med repoene ved siden av hverandre: `node scripts/arkitektur.mjs` (eller `--root <mappe>`),
+  og `--check` for å se om fila er utdatert.
+- `src/arkitektur.js` har det koden ikke sier selv: navn og forklaring per tjeneste, plassene i tegningene (bred og smal
+  utgave) og tingene i datamodellen. `tests/unit/arkitektur.test.mjs` stopper tabeller, kolonner og Workers som ikke
+  stemmer med koden.
+- `public/arkitektur.js` tegner med SVG fra variablene i stilarket, så lys og mørk visning følger med.
+
 ## Kommandoer
 
 | Kommando            | Når                                                                                    |

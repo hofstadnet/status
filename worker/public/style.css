@@ -410,3 +410,56 @@ details.fold > summary { cursor: pointer; padding: 12px 0; font-weight: 600; lis
 details.fold[open] > summary { border-bottom: 1px solid var(--line, var(--rule)); margin-bottom: 10px; }
 details.fold > :last-child { margin-bottom: 14px; }
 .cost-more .fold-forecast { display: contents; }
+
+/* Avansert › Arkitektur (public/arkitektur.js). Tegningene bruker de samme fargene, så lys og mørk visning følger med. */
+.ark-lead { margin: 0 4px 12px; font-size: 14px; }
+.ark-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.ark-chips .chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--surface); color: var(--text); font-weight: 600; font-size: 14px; cursor: pointer; }
+.ark-chips .chip[aria-pressed="true"] { background: var(--tab-on); color: var(--tab-on-t); border-color: var(--tab-on); }
+.ark-fig { margin: 0 0 8px; padding: 10px; }
+.ark-svg { display: block; width: 100%; height: auto; font-family: var(--body); }
+.ark-node rect { fill: var(--surface-2); stroke: var(--rule); stroke-width: 1.5; }
+.ark-node.svc rect { stroke: var(--primary); }
+.ark-node.ext rect, .ark-node.person rect { stroke-dasharray: 5 4; fill: var(--surface-3); }
+.ark-node.dim { opacity: .35; }
+.ark-node:focus-visible rect, .dm-ent:focus-visible rect { stroke: var(--focus); stroke-width: 3; }
+.ark-t { fill: var(--ink); font-weight: 650; font-family: var(--display); }
+.ark-s { fill: var(--soft); }
+.ark-b { fill: var(--soft); font: 600 9.5px var(--mono); }
+.ark-edge { fill: none; stroke: var(--link); stroke-width: 1.6; }
+.ark-arrowhead { fill: var(--link); }
+.ark-label { fill: var(--text); font-size: 10.5px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.ark-explain { padding: 6px 8px 0; font-size: 14px; }
+.ark-explain ol, .ark-edges-list { margin: 6px 0 4px; padding-left: 20px; }
+.ark-edges-list li, .ark-explain li { margin: 3px 0; }
+.dm-group { fill: var(--surface-3); stroke: var(--rule); }
+.dm-gt { fill: var(--soft); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+.dm-ent rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.dm-ent.on rect { stroke: var(--primary); stroke-width: 2.5; }
+.dm-t { fill: var(--ink); font-weight: 650; font-size: 13px; font-family: var(--display); }
+.dm-n { fill: var(--soft); font: 10px var(--mono); }
+.dm-link { fill: none; stroke: var(--soft); stroke-width: 1.3; }
+.dm-link.cross:not(.on) { opacity: .55; }
+.dm-link.cross { stroke: var(--link); stroke-dasharray: 5 4; }
+.dm-link.on { stroke: var(--primary); stroke-width: 2.4; }
+.dm-link.dim { opacity: .2; }
+.ark-legend { font-size: 13px; margin: 8px 6px 2px; }
+.ark-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.ark-card { gap: 6px; }
+.ark-card p { margin: 0; }
+.ark-h { margin: 0; font-size: 17px; }
+.ark-h .quiet { font: 500 12px var(--mono); }
+.ark-dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 0; font-size: 14px; }
+.ark-dl dt { color: var(--soft); }
+.ark-dl dd { margin: 0; }
+.ark-tables summary { cursor: pointer; min-height: 32px; font-size: 14px; color: var(--link); }
+.ark-tables ul { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+.ark-tables code { font: 12.5px var(--mono); color: var(--ink); }
+@media (max-width: 640px) {
+  .ark-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 12px; padding: 0 14px; }
+  .ark-chips .chip { flex: none; }
+  .ark-fig { padding: 4px; }
+  .ark-cards { grid-template-columns: 1fr; }
+  .ark-dl { grid-template-columns: 1fr; gap: 0; }
+  .ark-dl dt { margin-top: 6px; }
+}
