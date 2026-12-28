@@ -32,6 +32,17 @@ export const PLAN = {
 };
 
 /** Rekkefølgen på tjenestene i tabellen. */
+/** Summen av siste kjente verdi per serie på eller før dagen, høyst maxAge dager gammel. null når ingen har tall. */
+export function sumAt(series, day, maxAge = 7) {
+  let sum = 0, any = false;
+  for (const ser of series) {
+    const k = Object.keys(ser || {}).filter((x) => x <= day && Number.isFinite(ser[x])).sort().pop();
+    if (!k || (Date.parse(day) - Date.parse(k)) / 864e5 > maxAge) continue;
+    sum += ser[k]; any = true;
+  }
+  return any ? sum : null;
+}
+
 export const SERVICES = ['Workers', 'D1', 'R2', 'Logger', 'Access', 'Backblaze B2', 'GitHub Actions', 'E-post', 'Fornyeren'];
 
 /** Bøttene som kopieres utenfor Cloudflare (offsite.json i operations). Størrelsen deres er et anslag for kopien. */
@@ -206,8 +217,9 @@ export function saturation(usage, now = Date.now()) {
   add('d1_storage', { used: d1bytes, projected: null });
   const biggest = Object.entries(usage.d1).sort((a, b) => num(b[1].bytes) - num(a[1].bytes))[0];
   if (biggest) add('d1_db_max', { used: num(biggest[1].bytes), projected: null }, { what: biggest[0] });
-  const r2series = last30.map((d) => { const v = r2.map((b) => b.bytes?.[d]).filter((x) => x != null); return v.length ? v.reduce((t, x) => t + x, 0) : null; });
-  const r2now = [...r2series].reverse().find((v) => v != null) ?? 0;
+  // Cloudflare melder ikke hver bøtte hver dag: en bøtte uten tall den dagen telles med sitt siste tall (høyst 7 dager gammelt)
+  const r2series = last30.map((d) => sumAt(r2.map((b) => b.bytes), d));
+  const r2now = sumAt(r2.map((b) => b.bytes), new Date(now).toISOString().slice(0, 10)) ?? 0;
   add('r2_storage', { used: r2now, projected: null }, { forecast: daysToLimit(r2series, PLAN.r2_storage.limit) });
   if (usage.logs) {
     const logs = merge(Object.values(usage.logs), 'bytes');
