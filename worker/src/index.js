@@ -21,9 +21,9 @@ import { openSummary } from './open.js';
 import { runProbes, trimProbes } from './probe.js';
 import { fetchUsage } from './usage.js';
 import { costs } from './cost.js';
-import { appendHist } from './forecast.js';
+import { appendHist, updatePace } from './forecast.js';
 import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
-import { saveReport, states, trimLog, getKv, putKv, ensureSchema } from './store.js';
+import { saveReport, states, trimLog, getKv, putKv, ensureSchema, reports } from './store.js';
 import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
 
 const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
@@ -164,6 +164,9 @@ export default {
             // Størrelsen på hver database, én gang i døgnet, til vekstprognosen (src/forecast.js)
             const hist = await getKv(env.STATUS_DB, 'd1_hist');
             if (!hist?.value?.[new Date().toISOString().slice(0, 10)]) await putKv(env.STATUS_DB, 'd1_hist', appendHist(hist?.value, u));
+            // Farten på hentingene tjenestene melder, når de ikke oppgir den selv (én skriving i timen)
+            const list = await reports(env.STATUS_DB, services(env));
+            if (list.some((r) => r.report?.detail?.backfill?.length)) await putKv(env.STATUS_DB, 'bf_pace', updatePace((await getKv(env.STATUS_DB, 'bf_pace'))?.value, list));
             // Varsel i loggen når anslaget for måneden passerer budsjettet (BUDGET_USD). Avansert viser det også.
             const c = costs(u, { budget: Number(env.BUDGET_USD) });
             if (c?.budget.over) log('hofstadnet.cost.budget', { 'hofstadnet.cost.projected': c.projected, 'hofstadnet.cost.budget': c.budget.amount }, 'WARN');
