@@ -378,3 +378,10 @@ td.svc-name { font-weight: 600; white-space: nowrap; }
 .chart-key .key-proj { color: var(--soft); }
 .forecast h4.sub { margin: 14px 0 6px; font-size: 14px; }
 .forecast .table-wrap + .table-wrap { margin-top: 16px; }
+
+/* iOS zoomer inn når et felt med skrift under 16 px får fokus. På berøringsskjermer har feltene derfor minst 16 px.
+   Zooming sperres ikke (viewport uten maximum-scale), så siden kan fortsatt forstørres. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="color"]),
+  select, textarea { font-size: max(16px, 1em) !important; }
+}
