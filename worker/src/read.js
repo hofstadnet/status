@@ -54,8 +54,8 @@ export async function traceData(env, id) {
 export async function forecastData(env, extraPct) {
   const extra = Number(extraPct || 0);
   if (!Number.isFinite(extra) || extra < -90 || extra > 1000) return bad('extra er prosent per år, fra -90 til 1000');
-  const [list, usage, hist] = await Promise.all([reports(env.STATUS_DB, services(env)), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'd1_hist')]);
-  const f = forecast(usage?.value, { reports: list, hist: hist?.value || {}, extra: extra / 100 });
+  const [list, usage, hist, pace] = await Promise.all([reports(env.STATUS_DB, services(env)), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'd1_hist'), getKv(env.STATUS_DB, 'bf_pace')]);
+  const f = forecast(usage?.value, { reports: list, hist: hist?.value || {}, extra: extra / 100, pace: pace?.value || {} });
   return f ? ok(f) : bad('Mangler tall for bruken', 503);
 }
 

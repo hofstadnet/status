@@ -42,24 +42,43 @@ export function theilSen(points) {
   return { slope: s.length ? median(s) : 0, lo: quantile(s, 0.25), hi: quantile(s, 0.75), n: p.length };
 }
 
-/** En strøm: dagens nivå per dag (median siste 14) og vekst per dag i nivået, uten engangstopper. */
+/** Dager med tall som trengs før en vekst trekkes fram: færre dager gir bare dagens nivå, uten vekst. */
+export const GROWTH_DAYS = { flow: 21, stock: 14 };
+/** Høyeste vekst som godtas, som andel av nivået per år: en strøm kan høyst dobles og lagringen tredobles på et år. */
+export const MAX_GROWTH = { flow: 1, stock: 2 };
+const clampSlope = (v, level, kind) => Math.max(-level / 365, Math.min(v, (MAX_GROWTH[kind] * Math.max(level, 0)) / 365));
+
+/**
+ * En strøm: dagens nivå per dag (medianen av de siste 3 dagene med tall, så et varig fall eller en ferdig henting slår raskt inn), spredningen (kvartilene av de siste 14) og
+ * vekst per dag i nivået. Veksten regnes bare med minst GROWTH_DAYS.flow dager, uten engangstopper, og er kappet til
+ * MAX_GROWTH: et kort hopp (en henting, en gjenopprettingstest) blir ellers forlenget i årevis.
+ */
 export function flowModel(series, now) {
   const last30 = Array.from({ length: 30 }, (_, i) => dayOf(now - (30 - i) * DAY));
   const vals = last30.map((d) => (series && d in series ? num(series[d]) : null));
   const known = vals.filter((v) => v != null);
   const cap = 2 * median(known) || Infinity;
+  const recent = known.slice(-3), spread = known.slice(-14).map((v) => Math.min(v, cap)).sort((a, b) => a - b);
+  const level = median(recent);
+  const levelLo = Math.min(level, quantile(spread, 0.25)), levelHi = Math.max(level, Math.min(2 * level, quantile(spread, 0.75)));
+  if (known.length < GROWTH_DAYS.flow) return { level, levelLo, levelHi, slope: 0, lo: 0, hi: 0, n: known.length, grows: false };
   const ts = theilSen(vals.map((v, i) => [i, v == null ? NaN : Math.min(v, cap)]));
-  const level = median(vals.slice(-14).filter((v) => v != null));
-  return { level, ...ts };
+  return { level, levelLo, levelHi, slope: clampSlope(ts.slope, level, 'flow'), lo: clampSlope(ts.lo, level, 'flow'), hi: clampSlope(ts.hi, level, 'flow'), n: known.length, grows: true };
 }
 
-/** Lagring: siste kjente størrelse og vekst per dag. series er { dag: byte }. */
+/**
+ * Lagring: siste kjente størrelse og vekst per dag. series er { dag: byte }. Veksten regnes bare med minst
+ * GROWTH_DAYS.stock dager og er kappet til MAX_GROWTH. raw er stigningen uten kapp, som brukes til å anslå farten på en
+ * henting som ikke melder den selv.
+ */
 export function stockModel(series, current = null) {
   const days = Object.keys(series || {}).filter((d) => Number.isFinite(series[d])).sort();
   const t0 = days.length ? Date.parse(days[0]) : 0;
   const ts = theilSen(days.map((d) => [(Date.parse(d) - t0) / DAY, series[d]]));
-  const last = days.length ? series[days.at(-1)] : 0;
-  return { level: current != null ? num(current) : num(last), ...ts };
+  const level = current != null ? num(current) : num(days.length ? series[days.at(-1)] : 0);
+  if (days.length < GROWTH_DAYS.stock) return { level, slope: 0, lo: 0, hi: 0, raw: ts.slope, n: days.length, grows: false };
+  const c = (v) => Math.max(0, clampSlope(v, level, 'stock'));
+  return { level, slope: c(ts.slope), lo: c(ts.lo), hi: c(ts.hi), raw: ts.slope, n: days.length, grows: true };
 }
 
 /**
@@ -71,48 +90,86 @@ export function amountAt(c, m, extra = 0, which = 'slope') {
   const d = m * MONTH_DAYS, g = (1 + extra) ** (m / 12);
   const steps = c.steps || [];
   if (c.kind === 'flow') {
+    const level = which === 'lo' ? c.levelLo ?? c.level : which === 'hi' ? c.levelHi ?? c.level : c.level;
     const running = steps.reduce((t, s) => t + (s.days == null || d < s.days ? s.rate : 0), 0);
-    const base = Math.max(0, c.level - steps.reduce((t, s) => t + s.rate, 0));
+    const base = Math.max(0, level - steps.reduce((t, s) => t + s.rate, 0));
     return Math.max(0, (base + running + c[which] * d) * MONTH_DAYS * g);
   }
   const added = steps.reduce((t, s) => t + s.rate * (s.days == null ? d : Math.min(d, s.days)), 0);
   return Math.max(0, c.level + c[which] * d * (1 + extra) + added);
 }
 
-/** Hentingene tjenestene melder, med dager til de er ferdige og hvor mye de skriver og legger til per dag. */
-export function backfills(reports = [], now = Date.now()) {
+/**
+ * Hentingene tjenestene melder: hvor mye som er igjen, og farten. Farten er tjenestens egen, ellers målt her av hvor
+ * mye som ble ferdig siden forrige telling (measured, fra updatePace).
+ */
+export function backfills(reports = [], now = Date.now(), measured = {}) {
   const out = [];
   for (const r of reports) {
     for (const b of r.report?.detail?.backfill || []) {
       const left = Math.max(0, num(b.total) - num(b.done));
-      const perDay = num(b.per_day);
-      const days = left === 0 ? 0 : perDay > 0 ? left / perDay : null;
-      out.push({ service: r.service, id: b.id, label: b.label || b.id, done: num(b.done), total: num(b.total), left, per_day: perDay || null, days,
-        eta: days == null ? null : dayOf(now + days * DAY), store: b.store || 'd1',
-        rows_per_day: perDay && b.rows_per_unit != null && left ? perDay * b.rows_per_unit : 0,
-        bytes_per_day: perDay && b.bytes_per_unit != null && left ? perDay * b.bytes_per_unit : 0,
-        bytes_left: b.bytes_per_unit != null ? left * b.bytes_per_unit : null });
+      const own = num(b.per_day) || null, ours = num(measured?.[`${r.service}:${b.id}`]?.per_day) || null;
+      out.push(pace({ service: r.service, id: b.id, label: b.label || b.id, done: num(b.done), total: num(b.total), left, store: b.store || 'd1',
+        rows_per_unit: b.rows_per_unit ?? null, bytes_per_unit: b.bytes_per_unit ?? null, per_day: own || ours, pace: own ? 'reported' : ours ? 'measured' : null }, now));
     }
   }
   return out;
 }
 
-/** Legger hentingene inn i delene: skrivingen og lagringen i hoveddatabasen (d1) eller den største bøtta (r2). */
-function withBackfills(comps, list) {
-  for (const b of list) {
-    if (!(b.days > 0)) continue;
-    const mine = comps.filter((c) => c.service === b.service);
-    const pick = (item) => mine.filter((c) => c.item === item).sort((a, x) => x.level - a.level)[0];
-    const flow = pick('d1_rows_written');
-    if (flow && b.rows_per_day) flow.steps = [...(flow.steps || []), { days: b.days, rate: b.rows_per_day }];
-    const stock = pick(b.store === 'r2' ? 'r2_storage' : 'd1_storage');
-    if (stock && b.bytes_per_day) {
-      // Den målte veksten har hentingen med; fast vekst er resten
-      for (const k of ['slope', 'lo', 'hi']) stock[k] = Math.max(0, stock[k] - b.bytes_per_day);
-      stock.steps = [...(stock.steps || []), { days: b.days, rate: b.bytes_per_day }];
+/**
+ * Farten på hentingene, målt av Status: en telling per henting som byttes ut når den er minst et døgn gammel, og fart
+ * per døgn regnet mot den når den er minst 6 timer gammel. Gir { "tjeneste:id": { at, done, per_day } }.
+ */
+export function updatePace(prev = {}, reports = [], now = Date.now()) {
+  const out = {};
+  for (const r of reports) {
+    for (const b of r.report?.detail?.backfill || []) {
+      const key = `${r.service}:${b.id}`, p = prev?.[key], done = num(b.done);
+      if (!p || !Number.isFinite(p.at) || done < num(p.done)) { out[key] = { at: now, done, per_day: null }; continue; }
+      const age = (now - p.at) / DAY;
+      const per = age >= 0.25 ? Math.round(((done - num(p.done)) / age) * 10) / 10 : p.per_day ?? null;
+      out[key] = age >= 1 ? { at: now, done, per_day: per } : { ...p, per_day: per };
     }
   }
-  return comps;
+  return out;
+}
+
+/** Dager til ferdig, datoen, og hvor mye hentingen skriver per dag så lenge den går og legger til i alt. */
+function pace(b, now) {
+  const days = b.left === 0 ? 0 : b.per_day > 0 ? b.left / b.per_day : null;
+  return { ...b, days, eta: days == null ? null : dayOf(now + days * DAY),
+    rows_per_day: b.left && b.per_day && b.rows_per_unit != null ? b.per_day * b.rows_per_unit : 0,
+    bytes_left: b.bytes_per_unit != null ? b.left * b.bytes_per_unit : null };
+}
+/** Uten fart fra tjenesten og uten vekst å anslå den av: antatt ferdig innen så mange dager. */
+export const ASSUMED_DAYS = 7;
+
+/**
+ * Legger hentingene inn i delene: skrivingen og lagringen i hoveddatabasen (d1) eller den største bøtta (r2). Det som
+ * er igjen av hentingen legges til lagringen fram til den er ferdig, og trekkes fra den målte veksten, så det ikke
+ * telles som fast. Skrivingen fra hentingen trekkes fra nivået når den er ferdig.
+ */
+function withBackfills(comps, list, now) {
+  return list.map((b0) => {
+    let b = b0;
+    const mine = comps.filter((c) => c.service === b.service);
+    const pick = (item) => mine.filter((c) => c.item === item).sort((a, x) => x.level - a.level)[0];
+    const stock = pick(b.store === 'r2' ? 'r2_storage' : 'd1_storage');
+    if (b.left && !b.per_day) {
+      const est = stock && b.bytes_per_unit > 0 && stock.raw > 0 ? stock.raw / b.bytes_per_unit : null;
+      b = pace({ ...b, per_day: est || b.left / ASSUMED_DAYS, pace: est ? 'estimated' : 'assumed' }, now);
+      if (b.days < 1) b = { ...b, days: 1, eta: dayOf(now + DAY) };
+    }
+    if (!(b.days > 0)) return b;
+    const flow = pick('d1_rows_written');
+    if (flow && b.rows_per_day) flow.steps = [...(flow.steps || []), { days: b.days, rate: b.rows_per_day }];
+    if (stock && b.bytes_left) {
+      const rate = b.bytes_left / b.days;
+      for (const k of ['slope', 'lo', 'hi']) stock[k] = Math.max(0, stock[k] - rate);
+      stock.steps = [...(stock.steps || []), { days: b.days, rate }];
+    }
+    return b;
+  });
 }
 
 /** Delene prognosen regnes av: én per type og ressurs (Worker, database, bøtte), med tjenesten den hører til. */
@@ -171,11 +228,11 @@ function crossing(f, limit) {
  * Hele prognosen: kostnaden om HORIZONS måneder (med lav og høy), en kurve per måned i tre år, og når hver grense i
  * planen (og 10 GB per D1-database) nås, med kostnaden da.
  */
-export function forecast(usage, { reports = [], hist = {}, now = Date.now(), extra = 0 } = {}) {
+export function forecast(usage, { reports = [], hist = {}, now = Date.now(), extra = 0, pace: measured = {} } = {}) {
   if (!usage) return null;
   const x = Number.isFinite(extra) ? Math.max(-0.9, Math.min(10, extra)) : 0;
-  const bf = backfills(reports, now);
-  const comps = withBackfills(components(usage, reports, hist, now), bf);
+  const comps = components(usage, reports, hist, now);
+  const bf = withBackfills(comps, backfills(reports, now, measured), now);
   const at = (m) => ({ months: m, date: dayOf(now + m * MONTH_DAYS * DAY), ...costAt(comps, m, x, 'slope', now), lo: costAt(comps, m, x, 'lo', now).total, hi: costAt(comps, m, x, 'hi', now).total });
   const curve = Array.from({ length: 37 }, (_, m) => { const c = at(m); return { months: m, date: c.date, total: c.total, lo: Math.min(c.lo, c.hi), hi: Math.max(c.lo, c.hi) }; });
   const limits = [];
@@ -203,8 +260,8 @@ export function forecast(usage, { reports = [], hist = {}, now = Date.now(), ext
   const stockDays = comps.filter((c) => c.kind === 'stock').map((c) => c.n);
   return {
     at: new Date(usage.at || now).toISOString(), extra: x, horizons: HORIZONS.map(at), curve, data: dataCurve(usage, comps, hist, x, now),
-    backfills: bf.map(({ rows_per_day, bytes_per_day, ...b }) => ({ ...b, rows_per_day: Math.round(rows_per_day), bytes_per_day: Math.round(bytes_per_day) })),
-    steady: steadyGrowth(comps),
+    backfills: bf.map((b) => ({ ...b, per_day: b.per_day == null ? null : Math.round(b.per_day * 10) / 10, rows_per_day: Math.round(b.rows_per_day || 0), days: b.days == null ? null : Math.round(b.days * 10) / 10 })),
+    steady: steadyGrowth(comps), check: sanity(HORIZONS.map(at), comps, now, bf),
     limits: limits.sort((a, b) => (a.months ?? 1e9) - (b.months ?? 1e9)),
     basis: { flow_days: Math.max(0, ...comps.filter((c) => c.kind === 'flow').map((c) => c.n)), stock_days: stockDays.length ? Math.max(...stockDays) : 0, uncertain: minDays < MIN_DAYS || (stockDays.length ? Math.max(...stockDays) : 0) < MIN_DAYS, max_months: MAX_MONTHS },
   };
@@ -230,6 +287,28 @@ export function dataCurve(usage, comps, hist = {}, extra = 0, now = Date.now()) 
   const sum = (m, which) => stock.reduce((t, c) => t + amountAt(c, m, extra, which), 0);
   const curve = Array.from({ length: 37 }, (_, m) => { const a = sum(m, 'lo'), b = sum(m, 'hi'); return { months: m, date: dayOf(now + m * MONTH_DAYS * DAY), bytes: Math.round(sum(m, 'slope')), lo: Math.round(Math.min(a, b)), hi: Math.round(Math.max(a, b)) }; });
   return { history, curve };
+}
+
+/**
+ * Rimelighetssjekk. Anslaget er usikkert når
+ * - kostnaden om ett år er mer enn tre ganger fast drift i dag og over 20 USD mer (for få dager eller et hopp), eller
+ * - en henting pågår i en database der skrivingen er mye høyere enn hentingen forklarer (under halvparten), og den
+ *   skrivingen betyr noe for kostnaden. Da er det faste nivået ukjent til hentingen er ferdig.
+ * Gir { ok, reason, services, until, steady_month }.
+ */
+export function sanity(horizons, comps, now, list = []) {
+  const flat = comps.map((c) => ({ ...c, slope: 0, lo: 0, hi: 0, steps: (c.steps || []).map((s) => ({ ...s, days: 0 })) }));
+  const steady = costAt(flat, 0, 0, 'slope', now).total;
+  const year = horizons.find((h) => h.months === 12)?.total ?? steady;
+  const unclear = list.filter((b) => b.left > 0 && b.days > 0 && b.store !== 'r2').filter((b) => {
+    const flow = comps.filter((c) => c.service === b.service && c.item === 'd1_rows_written').sort((a, x) => x.level - a.level)[0];
+    return flow && flow.level * MONTH_DAYS > 0.2 * PRICES.items.d1_rows_written.included && num(b.rows_per_day) < 0.5 * flow.level;
+  });
+  const jump = year > 3 * steady && year - steady > 20;
+  const until = unclear.map((b) => b.eta).filter(Boolean).sort().at(-1) || null;
+  return { steady_month: steady, ok: !jump && !unclear.length, reason: unclear.length ? 'backfill' : jump ? 'jump' : null,
+    services: [...new Set(unclear.map((b) => b.service))], until,
+    growing: comps.filter((c) => c.grows).length, short: comps.filter((c) => !c.grows).length };
 }
 
 /** Fast tilvekst per tjeneste og type: byte per dag lagret og skrevne rader per dag, uten hentingene. */

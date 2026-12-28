@@ -24,9 +24,9 @@ test('engangsjobber regnes ikke som fast drift eller vekst', () => {
 });
 
 test('lagring vokser lineært, og egen vekst gjør den raskere', () => {
-  const s = days(30, (i) => 1e9 + i * 1e7);
+  const s = days(30, (i) => 1e9 + i * 1e6);
   const m = { kind: 'stock', ...stockModel(s) };
-  assert.ok(Math.abs(m.slope - 1e7) < 1);
+  assert.ok(Math.abs(m.slope - 1e6) < 1);
   const a12 = amountAt(m, 12), b12 = amountAt(m, 12, 0.5);
   assert.ok(a12 > m.level && b12 > a12);
 });
@@ -94,9 +94,50 @@ test('hentinger som blir ferdige: skrivingen faller og lagringen flater ut etter
   assert.ok(f.data.history.length === 0);
 });
 
-test('en henting uten fart (per_day) endrer ikke prognosen', () => {
+test('en henting uten fart: anslått fra veksten, eller antatt ferdig innen en uke, og målt fart går foran', () => {
   const usage = { at: now, workers: {}, r2: {}, d1: { wx: { read: {}, written: days(30, () => 1e6), bytes: 1e9 } } };
-  const reports = [{ service: 'wx', report: { detail: { backfill: [{ id: 'x', done: 1, total: 10, per_day: null, rows_per_unit: 5 }] } } }];
-  assert.equal(forecast(usage, { reports, now }).horizons[1].total, forecast(usage, { now }).horizons[1].total);
-  assert.equal(forecast(usage, { reports, now }).backfills[0].eta, null);
+  const reports = [{ service: 'wx', report: { detail: { backfill: [{ id: 'x', done: 3, total: 10, per_day: null, rows_per_unit: 5 }] } } }];
+  const b = forecast(usage, { reports, now }).backfills[0];
+  assert.equal(b.pace, 'assumed');
+  assert.equal(b.eta, dayOf(now + 7 * DAY));
+  const m = forecast(usage, { reports, now, pace: { 'wx:x': { at: now, done: 3, per_day: 1 } } }).backfills[0];
+  assert.equal(m.pace, 'measured');
+  assert.equal(m.days, 7);
+});
+
+test('få dager med tall gir ingen vekst: et hopp i lesing eller lagring forlenges ikke', () => {
+  // Fire dager der lesingen og lagringen stiger bratt (henting, ny kopi), som i drift 28.12.2026
+  const four = Object.fromEntries([3, 2, 1, 0].map((n, i) => [dayOf(now - (n + 1) * DAY), 4e7 + i * 7e7]));
+  const usage = { at: now, workers: {}, d1: { db: { read: four, written: {}, bytes: 9e8 } }, r2: { b: { bytes: Object.fromEntries([1, 0].map((n, i) => [dayOf(now - (n + 1) * DAY), 1e9 + i * 8e8])) } } };
+  const f = forecast(usage, { now });
+  assert.equal(f.horizons.at(-1).total, f.horizons[0].total);
+  assert.ok(f.data.curve[36].bytes < 3e9);
+  assert.ok(f.check.ok);
+});
+
+test('veksten er kappet: høyst en dobling i året for strømmer', () => {
+  const s = days(30, (i) => 1e6 + i * 1e6);
+  const m = flowModel(s, now);
+  assert.ok(m.grows);
+  assert.ok(m.slope <= m.level / 365 + 1e-9);
+});
+
+test('rimelighetssjekken slår ut når anslaget om ett år er mange ganger fast drift', async () => {
+  const { sanity } = await import('../../src/forecast.js');
+  const comps = [{ item: 'd1_rows_written', kind: 'flow', level: 1e6, slope: 0, lo: 0, hi: 0, service: 'wx', grows: false }];
+  assert.equal(sanity([{ months: 12, total: 200 }], comps, now).ok, false);
+  assert.equal(sanity([{ months: 12, total: 5 }], comps, now).ok, true);
+});
+
+test('rimelighetssjekken: en henting som ikke forklarer skrivingen gjør prognosen usikker til den er ferdig', () => {
+  const usage = { at: now, workers: {}, r2: {}, d1: { wx: { read: {}, written: days(30, () => 3.6e6), bytes: 9e8 } } };
+  const reports = [{ service: 'wx', report: { detail: { backfill: [{ id: 'series', done: 3500, total: 3900, per_day: 400, rows_per_unit: 4000, store: 'd1' }] } } }];
+  const f = forecast(usage, { reports, now });
+  assert.equal(f.check.ok, false);
+  assert.equal(f.check.reason, 'backfill');
+  assert.deepEqual(f.check.services, ['wx']);
+  assert.equal(f.check.until, dayOf(now + DAY));
+  // Forklarer hentingen det meste av skrivingen, holder anslaget
+  const ok = forecast(usage, { reports: [{ service: 'wx', report: { detail: { backfill: [{ id: 'series', done: 3500, total: 3900, per_day: 400, rows_per_unit: 8000, store: 'd1' }] } } }], now });
+  assert.equal(ok.check.ok, true);
 });

@@ -504,7 +504,20 @@ function usagePanel(u, missing) {
   const shareOf = (it) => (it.projected ?? it.used) / it.limit;
   const top = [...u.items].sort((a, b) => shareOf(b) - shareOf(a))[0];
   if (top) box.append(el('p', 'lead-line', `Nærmest grensen: ${top.label.charAt(0).toLowerCase() + top.label.slice(1)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? 'ved månedsslutt' : 'nå'}.`));
+  // Søylene: én linje per grense, med anslaget ved månedsslutt (eller det som ligger lagret nå) mot det planen har med
+  const bars = el('ul', 'bars');
+  for (const it of [...u.items].sort((a, b) => shareOf(b) - shareOf(a))) {
+    const li = el('li', `bar s-${shareLevel(shareOf(it))}`);
+    const track = el('span', 'bar-track');
+    track.append(meter(it.used / it.limit, it.projected == null ? null : it.projected / it.limit));
+    li.append(el('span', 'bar-label', it.label), track, el('span', 'bar-pct', pct(shareOf(it) * 100, 0)),
+      el('span', 'bar-num', `${fmt(it, it.projected ?? it.used)} av ${fmt(it, it.limit)}`));
+    bars.append(li);
+  }
+  box.append(bars);
+  box.append(el('p', 'quiet', `Anslag ved månedsslutt for det som telles per måned, og det som ligger lagret nå for lagring. Hentet ${when(u.at)}.`));
   let last = null;
+  const all = [];
   const rows = u.items.map((it) => {
     const shareUsed = it.used / it.limit, shareProj = it.projected == null ? null : it.projected / it.limit;
     const lvl = shareLevel(shareProj ?? shareUsed);
@@ -518,12 +531,12 @@ function usagePanel(u, missing) {
       { text: fmt(it, it.limit), cls: 'num' }, { node: badge(lvl, true, pct((shareProj ?? shareUsed) * 100, 0)) }, { text: note, cls: 'm-hide' }];
   });
   // På mobil vises bare grensen, det planen har med og andelen (av anslaget), så andelen ikke havner utenfor skjermen
-  box.append(table([['Tjeneste', 'm-hide'], ['Grense'], ['Brukt og anslått', 'm-hide'], ['Brukt hittil', 'num m-hide'], ['Anslag ved månedsslutt', 'num m-hide'], ['Med i planen', 'num'], ['Andel'], ['Merknad', 'm-hide']], rows));
-  box.append(el('p', 'quiet', `Anslaget legger snittet for de siste 7 dagene til resten av måneden (${u.month_days_left} dager igjen). Faktureringen følger abonnementsdatoen, så det er omtrentlig. Hentet ${when(u.at)}.`));
+  all.push(table([['Tjeneste', 'm-hide'], ['Grense'], ['Brukt og anslått', 'm-hide'], ['Brukt hittil', 'num m-hide'], ['Anslag ved månedsslutt', 'num m-hide'], ['Med i planen', 'num'], ['Andel'], ['Merknad', 'm-hide']], rows));
+  all.push(el('p', 'quiet', `Anslaget legger snittet for de siste 7 dagene til resten av måneden (${u.month_days_left} dager igjen). Faktureringen følger abonnementsdatoen, så det er omtrentlig.`));
+  box.append(fold('grenser', 'Alle grensene med tall', ...all));
 
   // Det som ikke hentes automatisk: grensen, et anslag der vi har et, og hva som trengs
   if (u.manual?.length) {
-    box.append(el('h3', null, 'Ikke hentet automatisk'));
     const STATE = { estimate: ['unknown', 'Anslag'], free: ['up', 'Gratis'], info: ['up', 'Teller ikke'], missing: ['unknown', 'Mangler tilgang'] };
     const t = table([['Tjeneste'], ['Hva'], ['Grense'], ['Bruk', 'num'], ['Andel'], ['Hva som trengs']], u.manual.map((m) => {
       const [lvl, text] = STATE[m.state] || STATE.missing;
@@ -532,15 +545,15 @@ function usagePanel(u, missing) {
         { node: share || badge(lvl, true, text) }, { text: m.need }];
     }));
     t.classList.add('manual');
-    box.append(t);
+    box.append(fold('manuelt', 'Ikke hentet automatisk', t));
   }
 
   // D1-skrivingene: fast drift (medianen per dag) og engangsjobber (det som er over), per database
-  box.append(el('h3', null, 'Skrevne rader i D1 per database'));
-  box.append(table([['Database'], ['Denne måneden', 'num'], ['Fast drift per dag', 'num'], ['Engangsjobber', 'num'], ['Størrelse', 'num']],
+  const wr = [];
+  wr.push(table([['Database'], ['Denne måneden', 'num'], ['Fast drift per dag', 'num'], ['Engangsjobber', 'num'], ['Størrelse', 'num']],
     u.writers.filter((w) => w.month || w.bytes).map((w) => [{ text: w.name }, { text: countText(w.month), cls: 'num' }, { text: countText(w.steady_per_day), cls: 'num' },
       { text: countText(w.one_off), cls: 'num' }, { text: bytesText(w.bytes), cls: 'num' }])));
-  box.append(el('p', 'quiet', 'Fast drift er medianen per dag de siste 14 dagene. Engangsjobber er det som kom over den, som innhenting av historikk.'));
+  wr.push(el('p', 'quiet', 'Fast drift er medianen per dag de siste 14 dagene. Engangsjobber er det som kom over den, som innhenting av historikk.'));
   const charts = el('div', 'charts');
   const total = u.days.map((d, i) => ({ label: shortDay(d), value: u.writers.reduce((t, w) => t + (w.per_day[i] || 0), 0) }));
   charts.append(chart('Skrevne rader i D1 per dag, alle databaser', total, { fmt: countText }));
@@ -548,7 +561,8 @@ function usagePanel(u, missing) {
   charts.append(chart('Kall til Workere per dag, alle', req, { fmt: countText }));
   const r2 = u.days.map((d, i) => { const v = u.buckets.map((b) => b.per_day[i]).filter((x) => x != null); return { label: shortDay(d), value: v.length ? v.reduce((t, x) => t + x, 0) : null }; });
   charts.append(chart('Lagring i R2', r2, { kind: 'line', fmt: bytesText }));
-  box.append(charts);
+  wr.push(charts);
+  box.append(fold('d1', 'Skrevne rader og kall per dag', ...wr));
   return box;
 }
 
@@ -557,7 +571,17 @@ function usagePanel(u, missing) {
 
 // Kronebeløpene bruker kursen fra kostnadstallene (Norges Bank, med dato), satt av costPanel
 let NOK = null;
-const usd = (v) => (v == null ? '–' : `${nf(2).format(v)} USD${NOK ? ` (${nf(0).format(v * NOK.rate)} kr)` : ''}`);
+const usd = (v) => (v == null ? '–' : NOK ? `${nf(0).format(v * NOK.rate)} kr` : `${nf(2).format(v)} USD`);
+// Detaljer som kan foldes ut. Hvilke som er åpne, huskes, fordi fanen tegnes på nytt hvert minutt.
+const openFolds = new Set();
+function fold(id, title, ...nodes) {
+  const d = el('details', 'fold');
+  d.dataset.fold = id;
+  d.open = openFolds.has(id);
+  d.append(el('summary', null, title), ...nodes.filter(Boolean));
+  d.addEventListener('toggle', () => { if (d.open) openFolds.add(id); else openFolds.delete(id); });
+  return d;
+}
 const COST_SVC = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', account: 'Konto', status: 'Status', web: 'hofstad.net', other: 'Felles og annet' };
 const amountText = (kind, v) => (kind === 'bytes' ? bytesText(v) : kind === 'ms' ? `${countText(v)} ms` : countText(v));
 
@@ -574,7 +598,7 @@ function tabLink(tab, text) {
 let forecastExtra = 0;
 const monthText = (m) => (m == null ? 'ikke innen 10 år' : m < 1 ? 'nå' : m < 24 ? `om ${nf(0).format(m)} mnd.` : `om ${nf(1).format(m / 12)} år`);
 const yearMonth = (d) => { if (!d) return '–'; const [y, m] = d.split('-'); return `${['jan.', 'feb.', 'mars', 'apr.', 'mai', 'juni', 'juli', 'aug.', 'sep.', 'okt.', 'nov.', 'des.'][+m - 1]} ${y}`; };
-function forecastPanel() {
+function forecastPanel(ahead, more) {
   const box = el('div', 'forecast');
   const form = el('form', 'filters');
   const label = el('label', null, 'Egen vekst i tillegg (% per år)');
@@ -596,34 +620,55 @@ function forecastPanel() {
     const v = Math.max(-90, Math.min(1000, Number(input.value) || 0));
     forecastExtra = v;
     out.replaceChildren(el('p', 'quiet', 'Regner …'));
-    try { out.replaceChildren(...forecastView(await getJson(`api/v1/forecast?extra=${v}`))); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
+    try {
+      const f = await getJson(`api/v1/forecast?extra=${v}`);
+      const [top, details] = forecastView(f);
+      out.replaceChildren(...top);
+      form.hidden = !!(f?.check && !f.check.ok);
+      more.querySelector('.fold-forecast')?.remove();
+      const d = el('div', 'fold-forecast');
+      d.append(...details);
+      more.prepend(d);
+      if (ahead && f?.horizons) {
+        const y = f.horizons.find((h) => h.months === 12);
+        ahead.textContent = f.check && !f.check.ok
+          ? (f.check.reason === 'backfill' ? `Prognosen fram i tid kommer når hentingene er ferdige${f.check.until ? `, ca. ${dayText(f.check.until)}` : ''}.` : `Prognosen er usikker. Fast drift som i dag gir ca. ${usd(f.check.steady_month)} i måneden.`)
+          : `Om ett år ca. ${usd(y?.total)} i måneden${v ? ` med ${v} % ekstra vekst` : ''}.`;
+      }
+    } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
   }
-  box.append(form, out);
+  box.append(out, form);
   load();
   return box;
 }
+function unsureText(f) {
+  const c = f.check;
+  if (c.reason === 'backfill') return `Prognosen fram i tid er usikker til hentingene er ferdige${c.until ? ` (ca. ${dayText(c.until)})` : ''}. Nå står hentingen i ${c.services.map((x) => COST_SVC[x] || x).join(' og ')} for det meste av skrivingen, så det faste nivået kan først måles etterpå. Grafen kommer tilbake når tallene holder.`;
+  return `Prognosen fram i tid er usikker: for få dager med tall, eller et hopp som ikke er fast drift. Fast drift som i dag gir ca. ${usd(c.steady_month)} i måneden.`;
+}
 function forecastView(f) {
-  if (!f || f.error) return [el('p', 'quiet', f?.error || 'Ingen prognose ennå.')];
-  const parts = [];
-  if (f.basis.uncertain) parts.push(el('p', 'health', `Usikkert: bare ${f.basis.flow_days} dager med bruk og ${f.basis.stock_days} dager med størrelse å regne på. Anslaget blir sikrere for hver dag, og databasene får egen historikk fra nå.`));
-  parts.push(forecastChart(f));
-  if (f.data?.curve?.length) parts.push(dataChart(f));
-  const svcs = [...new Set(f.horizons.flatMap((h) => Object.keys(h.by_service)))].filter((k) => f.horizons.some((h) => h.by_service[k] >= 0.01));
-  parts.push(table([['Om'], ['Måned'], ['Per måned', 'num'], ['Lav – høy', 'num'], ...svcs.map((k) => [`${COST_SVC[k] || k} over planen`, 'num wide'])],
+  if (!f || f.error) return [[el('p', 'quiet', f?.error || 'Ingen prognose ennå.')], []];
+  const top = [], details = [];
+  const pending = (f.backfills || []).filter((b) => b.left > 0);
+  const unsure = f.check && !f.check.ok;
+  // Usikker fordi en henting pågår: setningen øverst sier det, og forklaringen står i «Hva prognosen bygger på»
+  if (unsure && f.check.reason !== 'backfill') top.push(el('p', 'health', unsureText(f)));
+  else if (!unsure && pending.length) top.push(el('p', 'quiet', `Foreløpig til hentingene er ferdige (${pending.map((b) => `${b.label.toLowerCase()} ca. ${b.eta ? dayText(b.eta) : 'ukjent'}`).join(', ')}). Det faste nivået ses først etterpå.`));
+  // Et anslag som bygger på for lite, tegnes ikke: tallene står foldet sammen under
+  if (!unsure) top.push(forecastChart(f));
+  details.push(fold('grunnlag', 'Hva prognosen bygger på: engangs og fast', unsure ? el('p', 'health', unsureText(f)) : null, ...basisView(f)));
+  if (f.data?.curve?.length) details.push(fold('data', 'Data lagret: målt og anslag', dataChart(f)));
+  details.push(fold('tall', 'Prognosen i tall', table([['Om'], ['Måned'], ['Per måned', 'num'], ['Lav – høy', 'num']],
     f.horizons.map((h) => [{ text: h.months < 12 ? `${h.months} mnd.` : `${h.months / 12} år` }, { text: yearMonth(h.date) }, { text: usd(h.total), cls: 'num' },
-      { text: `${usd(Math.min(h.lo, h.hi))} – ${usd(Math.max(h.lo, h.hi))}`, cls: 'num' }, ...svcs.map((k) => ({ text: usd(h.by_service[k] || 0), cls: 'num wide' }))])));
-  parts.push(...basisView(f));
+      { text: `${usd(Math.min(h.lo, h.hi))} – ${usd(Math.max(h.lo, h.hi))}`, cls: 'num' }])),
+    el('p', 'quiet', `Prognosen bygger på fast drift: nivået er medianen av de siste 3 dagene, og vekst regnes bare når det finnes minst 3 uker med tall (lagring 2 uker), høyst en dobling i året. Hentinger som tjenestene melder, regnes med det som er igjen, til de er ferdige. Engangshopp som en ny kopi eller en gjenopprettingstest forlenges ikke. Lav og høy er spredningen. D1 har en grense på 10 GB per database. Prisene er fra ${PRICE_NOTE}.`)));
   const amt = (l, v) => (l.kind === 'bytes' ? bytesText(v) : countText(v));
-  parts.push(el('h3', 'sub', 'Når grensene nås'));
   const rows = f.limits.filter((l) => l.months != null || l.now / l.limit >= 0.1);
-  parts.push(rows.length ? table([['Grense'], ['Nå', 'num'], ['Nås'], ['Tidligst – senest'], ['Per måned da', 'num'], ['Driver veksten']],
+  details.push(fold('grensene', 'Når grensene nås', rows.length ? table([['Grense'], ['Per måned nå', 'num'], ['Nås'], ['Per måned da', 'num']],
     rows.map((l) => [{ text: `${l.label}${l.what ? ` (${l.what})` : ''}` }, { text: `${amt(l, l.now)} av ${amt(l, l.limit)}`, cls: 'num' },
-      { text: l.months == null ? 'ikke innen 10 år' : `${yearMonth(l.date)} (${monthText(l.months)})` },
-      { text: l.months == null && !l.earliest ? '–' : `${yearMonth(l.earliest)} – ${l.latest ? yearMonth(l.latest) : 'senere'}` },
-      { text: usd(l.cost_then), cls: 'num' }, { text: COST_SVC[l.service] || l.service || '–' }]))
-    : el('p', 'quiet', 'Ingen grenser nås innen 10 år med denne veksten.'));
-  parts.push(el('p', 'quiet', `Prognosen følger den målte veksten: fast drift er medianen per døgn siste 14 dager, og veksten er den typiske stigningen over de siste 30 dagene, så enkeltstående engangsjobber ikke teller. Hentinger som tjenestene melder, regnes med til de er ferdige, og så faller skrivingen og lagringen vokser bare med fast tilvekst. Lagring følger historikken for størrelsen. Lav og høy er spredningen i den målte veksten. Egen vekst legges oppå, for eksempel flere stasjoner eller brukere. D1 har en grense på 10 GB per database, som ikke kan økes. Prisene er fra ${PRICE_NOTE}.`));
-  return parts;
+      { text: l.months == null ? 'ikke innen 10 år' : `${yearMonth(l.date)} (${monthText(l.months)})` }, { text: usd(l.cost_then), cls: 'num' }]))
+    : el('p', 'quiet', 'Ingen grenser nås innen 10 år med denne veksten.')));
+  return [top, details];
 }
 // Data som ligger lagret: målt de siste 30 dagene (heltrukket) og anslaget tre år fram (dempet og stiplet), med et
 // merke der en henting blir ferdig, så knekken i linja kan leses.
@@ -664,19 +709,22 @@ function dataChart(f) {
 
 // Hva prognosen bygger på: fast tilvekst per tjeneste, og hentingene som pågår og når de blir ferdige
 function basisView(f) {
-  const out = [el('h3', 'sub', 'Hva prognosen bygger på'), el('h4', 'sub', 'Fast tilvekst')];
+  const out = [el('h4', 'sub', 'Fast drift per døgn')];
   const svcs = Object.entries(f.steady || {}).filter(([, v]) => v.bytes_per_day || v.rows_per_day).sort((a, b) => b[1].rows_per_day - a[1].rows_per_day);
-  if (svcs.length) out.push(table([['Tjeneste'], ['Fast tilvekst lagret per døgn', 'num'], ['Skrevne rader per døgn', 'num']],
-    svcs.map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: bytesText(v.bytes_per_day), cls: 'num' }, { text: countText(v.rows_per_day), cls: 'num' }])));
+  if (svcs.length) out.push(table([['Tjeneste'], ['Lagret per døgn', 'num'], ['Skrevne rader per døgn', 'num']],
+    svcs.map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: bytesText(v.bytes_per_day), cls: 'num' },
+      { text: `${countText(v.rows_per_day)}${f.check?.services?.includes(k) ? ' (mest henting, ikke fast)' : ''}`, cls: 'num' }])));
   const bf = f.backfills || [];
-  out.push(el('h4', 'sub', 'Hentinger som pågår'));
+  out.push(el('h4', 'sub', 'Engangs: hentinger som pågår'));
   if (bf.length) {
+    const PACE = { reported: '', measured: ' (målt)', estimated: ' (anslått)', assumed: ' (antatt)' };
     out.push(table([['Henting'], ['Tjeneste'], ['Ferdig', 'num'], ['Igjen', 'num'], ['Ferdig ca.'], ['Skriver per døgn til da', 'num']],
       bf.map((b) => [{ text: b.label }, { text: COST_SVC[b.service] || b.service }, { text: pct(b.total ? (b.done / b.total) * 100 : 100, 0), cls: 'num' },
         { text: b.bytes_left != null ? `${countText(b.left)} (${bytesText(b.bytes_left)})` : countText(b.left), cls: 'num' },
-        { text: b.left === 0 ? 'ferdig' : b.eta ? dayText(b.eta) : 'ukjent' }, { text: b.rows_per_day ? countText(b.rows_per_day) : '–', cls: 'num' }])));
+        { text: b.left === 0 ? 'ferdig' : b.eta ? `${dayText(b.eta)}${PACE[b.pace] || ''}` : 'ukjent' }, { text: b.rows_per_day ? countText(b.rows_per_day) : '–', cls: 'num' }])));
+    out.push(el('p', 'quiet', 'Det som er igjen av en henting, legges til lagringen til den er ferdig, og skrivingen den står for faller bort etterpå. Målt betyr at Status har regnet farten selv, anslått at den er regnet av veksten, og antatt at hentingen er satt til å bli ferdig innen en uke.'));
   } else {
-    out.push(el('p', 'quiet', 'Ingen tjeneste melder hentinger som pågår. Pågår det en henting bakover, regnes den som fast drift til den er over, og anslaget blir for høyt.'));
+    out.push(el('p', 'quiet', 'Ingen tjeneste melder hentinger som pågår.'));
   }
   return out;
 }
@@ -739,6 +787,9 @@ function costPanel(c, missing) {
   NOK = c.nok || null;
   const b = c.budget;
   const card = el('article', `card hn-card lvl-${b.over ? 'degraded' : 'up'}`);
+  const answer = el('p', 'answer', `Ca. ${usd(c.projected)} i måneden${b.amount != null ? (b.over ? `, over budsjettet på ${usd(b.amount)}.` : `, innenfor budsjettet på ${usd(b.amount)}.`) : '.'}`);
+  const ahead = el('p', 'answer-sub', 'Regner prognosen …');
+  card.append(answer, ahead);
   const dl = el('dl', 'figs');
   dl.append(fig('Hittil i måneden', usd(c.used)), fig('Anslag for måneden', usd(c.projected)),
     fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));
@@ -747,49 +798,52 @@ function costPanel(c, missing) {
   // En del av tallene er fra en eldre måling eller mangler: anslaget kan være for lavt
   const old = Object.entries(c.stale || {}).map(([k, at]) => `${k === 'd1' ? 'databasene' : 'loggene'} ${at ? `er fra ${new Date(at).toLocaleString('nb-NO', { timeZone: 'Europe/Oslo' })}` : 'mangler'}`);
   if (old.length) card.append(el('p', 'health', `Usikkert: tallene for ${old.join(', og ')}, fordi Cloudflare ikke svarte. Anslaget kan være for lavt.`));
-  card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra. Anslaget bruker snittet av de siste 7 dagene for resten av måneden.`));
+  card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra.${NOK ? ` Kronene bruker ${NOK.source}s kurs ${nf(2).format(NOK.rate)} kr per USD fra ${NOK.date.split('-').reverse().join('.')}.` : ''}`));
   w.append(card);
 
-  w.append(el('h3', 'sub', 'Prognose fram i tid'));
-  w.append(forecastPanel());
+  // Prognosen: grafen her, tallene og hva den bygger på foldet sammen under bruken mot grensene
+  const more = el('div', 'cost-more');
+  w.append(forecastPanel(ahead, more));
+  const rest = el('div');
 
-  w.append(el('h3', 'sub', 'Per type'));
-  w.append(table([['Type'], ['Anslag for måneden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
+  rest.append(el('h3', 'sub', 'Per type'));
+  rest.append(table([['Type'], ['Anslag for måneden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
     c.items.map((x) => [{ text: x.label }, { text: amountText(x.kind, x.projected_amount), cls: 'num' }, { text: amountText(x.kind, x.included), cls: 'num wide' },
       { node: badge(shareLevel(x.share), true, pct(x.share == null ? null : x.share * 100, 0)) }, { text: usd(x.cost_projected), cls: 'num' }])));
-  if (c.logs_missing) w.append(el('p', 'quiet', 'Loggene mangler i tallene (Workers Observability svarte ikke).'));
+  if (c.logs_missing) rest.append(el('p', 'quiet', 'Loggene mangler i tallene (Workers Observability svarte ikke).'));
   const sw = c.steady_writes;
   if (sw) {
-    w.append(el('h3', 'sub', 'Skrevne rader: fast drift og engangsjobber'));
-    w.append(table([['Del'], ['Per måned', 'num'], ['Kostnad alene', 'num']], [
+    rest.append(el('h3', 'sub', 'Skrevne rader: fast drift og engangsjobber'));
+    rest.append(table([['Del'], ['Per måned', 'num'], ['Kostnad alene', 'num']], [
       [{ text: 'Fast drift (medianen per døgn siste 14 dager)' }, { text: `${countText(sw.rows)} (${pct(sw.share == null ? null : sw.share * 100, 0)} av planen)`, cls: 'num' }, { text: usd(sw.cost), cls: 'num' }],
       [{ text: 'Engangsjobber denne måneden (resten)' }, { text: countText(sw.one_off_rows), cls: 'num' }, { text: '–', cls: 'num' }],
     ]));
-    w.append(el('p', 'quiet', 'Engangsjobber som henting bakover går over av seg selv. Den faste delen avgjør hva det koster på sikt.'));
+    rest.append(el('p', 'quiet', 'Engangsjobber som henting bakover går over av seg selv. Den faste delen avgjør hva det koster på sikt.'));
   }
 
-  w.append(el('h3', 'sub', 'Per tjeneste'));
+  rest.append(el('h3', 'sub', 'Per tjeneste'));
   const svc = Object.entries(c.by_service).sort((a, x) => x[1] - a[1]);
   const share = (id) => { const t = c.items.find((x) => x.id === id); const all = Object.values(t?.usage_by || {}).reduce((s, v) => s + v, 0); return (k) => (all ? pct((t.usage_by[k] || 0) / all * 100, 0) : '–'); };
   const wr = share('d1_rows_written'), rq = share('workers_requests');
-  w.append(table([['Tjeneste'], ['Over planen', 'num'], ['Skrevne rader', 'num'], ['Kall', 'num']],
+  rest.append(table([['Tjeneste'], ['Over planen', 'num'], ['Skrevne rader', 'num'], ['Kall', 'num']],
     (svc.length ? svc : [['other', 0]]).map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: usd(v), cls: 'num' }, { text: wr(k), cls: 'num' }, { text: rq(k), cls: 'num' }])));
-  w.append(el('p', 'quiet', 'Kostnaden over planen fordeles etter hvor mye hver tjeneste brukte. Andelene viser hvem som driver bruken også når den er gratis.'));
+  rest.append(el('p', 'quiet', 'Kostnaden over planen fordeles etter hvor mye hver tjeneste brukte. Andelene viser hvem som driver bruken også når den er gratis.'));
 
-  if (c.prices_stale) w.append(el('p', 'health', `Prisene er ${c.prices_age_days} dager gamle (hentet ${c.prices_fetched}). Sjekk prislistene og oppdater PRICES i src/cost.js.`));
+  if (c.prices_stale) rest.append(el('p', 'health', `Prisene er ${c.prices_age_days} dager gamle (hentet ${c.prices_fetched}). Sjekk prislistene og oppdater PRICES i src/cost.js.`));
   const short = c.steady_month?.short || [];
-  if (short.length) w.append(el('p', 'health', `Fast drift er usikker: ${short.map((x) => `${x.name} har bare ${x.days} ${x.days === 1 ? 'dag' : 'dager'} med tall`).join(', ')}. Medianen kan derfor ha med engangsjobber som henting bakover, og sammenligningen og «Hva om» blir for høye. Tallene blir sikre etter en uke.`));
-  if (c.compare) w.append(...comparePanel(c.compare));
+  if (short.length) rest.append(el('p', 'health', `Fast drift er usikker: ${short.map((x) => `${x.name} har bare ${x.days} ${x.days === 1 ? 'dag' : 'dager'} med tall`).join(', ')}. Medianen kan derfor ha med engangsjobber som henting bakover, og sammenligningen og «Hva om» blir for høye. Tallene blir sikre etter en uke.`));
+  if (c.compare) rest.append(...comparePanel(c.compare));
 
-  w.append(el('h3', 'sub', 'Hva om bruken øker'));
+  rest.append(el('h3', 'sub', 'Hva om bruken øker'));
   const label = (id) => c.items.find((x) => x.id === id)?.label || id;
   const WHAT = { now: 'I dag, fast drift', stored: 'ganger så mye lagret', incoming: 'ganger så mye som kommer inn', all: 'ganger alt' };
   const inc = (v) => (v > 0 ? `+${usd(v)}` : v < 0 ? usd(v) : '0');
-  w.append(table([['Hva om'], ['Hele måneden, med planen', 'num'], ['Økning fra i dag', 'num'], ['Grenser i planen som passeres', 'wide']],
+  rest.append(table([['Hva om'], ['Hele måneden, med planen', 'num'], ['Økning fra i dag', 'num'], ['Grenser i planen som passeres', 'wide']],
     c.scenarios.map((x) => [{ text: x.what === 'now' ? WHAT.now : `${x.factor} ${WHAT[x.what]}` }, { text: usd(x.total), cls: 'num' }, { text: x.what === 'now' ? '–' : inc(x.increase), cls: 'num' },
       { text: x.over.length ? x.over.map(label).join(', ') : 'Ingen', cls: 'wide' }])));
-  w.append(el('p', 'quiet', `Regnet av en hel måned i fast drift: medianen per døgn de siste 14 dagene for det som kommer inn (kall og skrevne rader), og det som ligger lagret nå. Engangsjobber som henting bakover er ikke med. «Lagret» er data som ligger i D1 og R2, og det er billig. «Kommer inn» er nye målinger, turer og kall, som gir skrevne rader, og over planen koster de 1 USD per million.${NOK ? ` Kronebeløpene bruker ${NOK.source}s kurs ${nf(2).format(NOK.rate)} kr per USD fra ${NOK.date.split('-').reverse().join('.')}.` : ''}`));
-  return w;
+  rest.append(el('p', 'quiet', `Regnet av en hel måned i fast drift: medianen per døgn de siste 14 dagene for det som kommer inn (kall og skrevne rader), og det som ligger lagret nå. Engangsjobber som henting bakover er ikke med. «Lagret» er data som ligger i D1 og R2, og det er billig. «Kommer inn» er nye målinger, turer og kall, som gir skrevne rader, og over planen koster de 1 USD per million.${NOK ? ` Kronebeløpene bruker ${NOK.source}s kurs ${nf(2).format(NOK.rate)} kr per USD fra ${NOK.date.split('-').reverse().join('.')}.` : ''}`));
+  more.append(fold('detaljer', 'Kostnaden per type og tjeneste, andre løsninger og «hva om»', ...rest.childNodes));
+  return [w, more];
 }
 
 // Det som utløper. Lista ligger i databasen til Status (src/expiry.js), og bare eieren ser og endrer den her.
@@ -1287,7 +1341,9 @@ async function showAdvanced() {
     dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);
     $('#events').replaceChildren(eventLog(live, s.transitions || []));
     $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
-    $('#cost').replaceChildren(costPanel(s.cost, s.usage_missing));
+    const [costBox, costMore] = [].concat(costPanel(s.cost, s.usage_missing));
+    $('#cost').replaceChildren(costBox);
+    $('#cost-more').replaceChildren(...(costMore ? [costMore] : []));
     // Et skjema som er åpent, skal ikke viskes ut når siden oppdaterer seg hvert minutt
     lastExpiry = s.expiry;
     if (!$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(s.expiry));
