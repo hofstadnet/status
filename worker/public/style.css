@@ -392,23 +392,34 @@ td.svc-name { font-weight: 600; white-space: nowrap; }
 .cost .answer { font: 700 clamp(20px, 2.2vw, 26px)/1.25 var(--display, inherit); margin: 0 0 4px; letter-spacing: -.01em; }
 .cost .answer-sub { margin: 0 0 12px; color: var(--soft); font-size: 15px; }
 .bars { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
-.bars .bar { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 2fr) 4.5ch minmax(140px, 1.2fr); align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, var(--rule)); }
+.bars .bar { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 2fr) 6ch minmax(140px, 1.2fr) 11ch; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, var(--rule)); }
 .bars .bar-label { font-weight: 600; }
 .bars .bar-track { display: block; min-width: 0; }
 .bars .bar-track .meter { max-width: none; }
-.bars .bar-pct { font: 600 14px var(--mono); text-align: right; }
+.bars .bar-pct { font: 600 14px var(--mono); text-align: right; white-space: nowrap; }
 .bars .bar.s-degraded .bar-pct { color: var(--warn, #f0b429); }
 .bars .bar.s-down .bar-pct { color: var(--bad, #ef4444); }
 .bars .bar-num { color: var(--soft); font-size: 14px; text-align: right; }
+.bars .bar-cost { font-size: 14px; text-align: right; color: var(--soft); white-space: nowrap; }
+.bars .bar-cost.over { color: var(--ink); font-weight: 700; }
 @media (max-width: 640px) {
   .bars .bar { grid-template-columns: 1fr auto; gap: 4px 10px; }
   .bars .bar-track { grid-column: 1 / -1; grid-row: 2; }
-  .bars .bar-num { grid-column: 1 / -1; text-align: left; font-size: 13px; }
+  .bars .bar-num { grid-column: 1; text-align: left; font-size: 13px; }
+  .bars .bar-cost { grid-column: 2; font-size: 13px; }
 }
-details.fold { border: 1px solid var(--line, var(--rule)); border-radius: 12px; padding: 0 14px; margin: 10px 0; background: var(--surface); }
-details.fold > summary { cursor: pointer; padding: 12px 0; font-weight: 600; list-style-position: outside; }
-details.fold[open] > summary { border-bottom: 1px solid var(--line, var(--rule)); margin-bottom: 10px; }
-details.fold > :last-child { margin-bottom: 14px; }
+/* Foldede bokser: pilen står inni boksen med luft rundt, og overskriften på linje med innholdet */
+details.fold { border: 1px solid var(--line, var(--rule)); border-radius: 12px; padding: 0 16px; margin: 10px 0; background: var(--surface); }
+details.fold > summary { display: flex; align-items: flex-start; line-height: 1.4; gap: 10px; cursor: pointer; padding: 13px 0; font-weight: 600; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: .5em 3px 0 1px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; opacity: .7; }
+details.fold[open] > summary::before { transform: rotate(45deg); }
+details.fold > summary:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; border-radius: 6px; }
+details.fold[open] > summary { border-bottom: 1px solid var(--line, var(--rule)); margin-bottom: 12px; }
+details.fold > :last-child { margin-bottom: 16px; }
+.usage-card { gap: 6px; margin-bottom: 14px; }
+.usage-card .bars .bar:last-child { border-bottom: 0; }
+.tab[data-tab="kostnad"] > h2 { margin: 28px 0 10px; }
 .cost-more .fold-forecast { display: contents; }
 
 /* Avansert › Arkitektur (public/arkitektur.js). Tegningene bruker de samme fargene, så lys og mørk visning følger med. */

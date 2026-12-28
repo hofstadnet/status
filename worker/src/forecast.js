@@ -17,6 +17,7 @@
 //   tilsvarende fortere. Det er for «hva om vi får flere stasjoner eller brukere».
 
 import { PRICES, costOf, serviceOf } from './cost.js';
+import { sumAt } from './usage.js';
 
 const DAY = 864e5;
 const MONTH_DAYS = 30.4;
@@ -280,8 +281,8 @@ export function dataCurve(usage, comps, hist = {}, extra = 0, now = Date.now()) 
     return known ? Object.values(hist[known]).reduce((t, v) => t + num(v), 0) : d1Now;
   };
   const history = days.map((day) => {
-    const r2 = Object.values(usage?.r2 || {}).map((b) => b.bytes?.[day]).filter((v) => Number.isFinite(v));
-    return r2.length ? { day, bytes: Math.round(r2.reduce((t, v) => t + v, 0) + (day === dayOf(now) ? d1Now : d1At(day))) } : null;
+    const r2 = sumAt(Object.values(usage?.r2 || {}).map((b) => b.bytes), day);
+    return r2 != null ? { day, bytes: Math.round(r2 + (day === dayOf(now) ? d1Now : d1At(day))) } : null;
   }).filter(Boolean);
   const stock = comps.filter((c) => c.kind === 'stock');
   const sum = (m, which) => stock.reduce((t, c) => t + amountAt(c, m, extra, which), 0);

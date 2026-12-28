@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saturation, trend, daysToLimit, monthDays, fetchUsage, accessSeats, manual, PLAN, SERVICES } from '../../src/usage.js';
+import { saturation, trend, daysToLimit, monthDays, fetchUsage, accessSeats, manual, PLAN, SERVICES, sumAt } from '../../src/usage.js';
 
 const DAY = 864e5;
 const now = Date.UTC(2026, 11, 26, 12);
@@ -156,4 +156,13 @@ test('manual sier hva som ikke hentes, og hvilken tilgang som trengs', () => {
   assert.equal(b2.share, 0.2);
   assert.ok(m.every((x) => ['estimate', 'free', 'info', 'missing'].includes(x.state) && x.need && x.limit));
   assert.ok(m.every((x) => SERVICES.includes(x.service)));
+});
+
+test('lagringen i R2 tar med bøtter uten tall den siste dagen', () => {
+  const a = { '2026-12-27': 9e9, '2026-12-28': 9.2e9 };
+  const b = { '2026-12-26': 1e9, '2026-12-27': 2e9 };
+  const gammel = { '2026-12-01': 5e9 };
+  assert.equal(sumAt([a, b, gammel], '2026-12-28'), 11.2e9);
+  assert.equal(sumAt([a, b], '2026-12-26'), 1e9);
+  assert.equal(sumAt([gammel], '2026-12-28'), null);
 });
