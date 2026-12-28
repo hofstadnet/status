@@ -229,7 +229,8 @@ export async function showArchitecture(root, get) {
   for (const j of data.jobs) jobs.append(el('li', null, j.name, el('span', 'quiet', `  ${j.when.join(', ')} · ${j.repo}`)));
 
   root.replaceChildren(
-    el('p', 'quiet ark-lead', 'Tegningene lages av koden i repoene (wrangler.jsonc og tabellene i koden), så de følger med når noe endres. Ingen data og ingen kilder ved navn.'),
+    el('p', 'quiet ark-lead', `Tegningene lages av koden i repoene (wrangler.jsonc og tabellene i koden), som Status leser fra GitHub hver natt. ${data.meta?.from === 'github' ? `Sist lest ${new Date(data.meta.at).toLocaleString('nb-NO', { dateStyle: 'short', timeStyle: 'short' })}.` : 'Ikke lest ennå: viser versjonen fra repoet.'} Ingen data og ingen kilder ved navn.`),
+    ...(data.missing?.length ? [el('p', 'alert', `Tegningen må oppdateres: ${data.missing.join('. ')}.`)] : []),
     chips, fig,
     el('h2', null, 'Datamodellen'), dm,
     el('h2', null, 'Tjenestene'), cards,

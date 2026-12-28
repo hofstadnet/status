@@ -270,10 +270,14 @@ Fanen tegner hele HofstadNET: tjenestene med flytene (kall, innlogging, innhenti
 datamodellen med de viktigste tingene i hver tjeneste og koblingene mellom dem, og et kort per tjeneste med hva den gjør,
 hva den eier, hva den bruker og når den kjører. Svaret kommer fra `/api/v1/architecture` (bare eieren).
 
-- `scripts/arkitektur.mjs` leser koden i alle repoene (wrangler.jsonc, `CREATE TABLE` i koden, `EXT_TABLES` i Flylogg,
-  arbeidsflytene og `offsite.json` i operations) og skriver `src/arkitektur-data.js`. Bare navn: ingen adresser, id-er,
-  verdier eller data. Kjør det med repoene ved siden av hverandre: `node scripts/arkitektur.mjs` (eller `--root <mappe>`),
-  og `--check` for å se om fila er utdatert.
+- Workeren henter koden til de offentlige repoene fra GitHub hver natt kl. 02 UTC (hver time til første gang lykkes) og
+  lagrer det den leser i `app_kv` (`arkitektur`). Tegningene følger altså koden uten pull requests. Hentingen står i
+  `src/arkitektur-fetch.js` (tar.gz fra GitHub, uten token, bare filene som trengs), lesingen i `src/arkitektur-scan.js`:
+  wrangler.jsonc, `CREATE TABLE` i koden, `EXT_TABLES` i Flylogg, arbeidsflytene og `offsite.json` i operations. Bare
+  navn: ingen adresser, id-er, verdier eller data. Feiler hentingen, står forrige versjon.
+- `src/arkitektur-data.js` er reserven til første henting, laget av `node scripts/arkitektur.mjs` med repoene ved siden
+  av hverandre (`--root <mappe>`, `--check` ser om den er utdatert).
+- Får koden en ny Worker uten tekst, eller forsvinner en tabell tegningen bruker, står det øverst på siden.
 - `src/arkitektur.js` har det koden ikke sier selv: navn og forklaring per tjeneste, plassene i tegningene (bred og smal
   utgave) og tingene i datamodellen. `tests/unit/arkitektur.test.mjs` stopper tabeller, kolonner og Workers som ikke
   stemmer med koden.

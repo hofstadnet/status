@@ -60,3 +60,33 @@ test('lesingen av koden: JSONC og CREATE TABLE', () => {
   assert.deepEqual(parseJsonc('{ // a\n "u": "https://x//y", /* b */ "l": [1,], }'), { u: 'https://x//y', l: [1] });
   assert.deepEqual(tablesIn('CREATE TABLE IF NOT EXISTS t (id TEXT PRIMARY KEY, n INTEGER DEFAULT (0), PRIMARY KEY (id, n))'), [{ name: 't', cols: ['id', 'n'] }]);
 });
+
+test('tar fra GitHub: filene under første mappe, commit fra pax-hodet, bare de valgte', async () => {
+  const { readTar } = await import('../../src/arkitektur-fetch.js');
+  const enc = new TextEncoder();
+  const block = (name, body, type = '0') => {
+    const h = new Uint8Array(512);
+    h.set(enc.encode(name).subarray(0, 100), 0);
+    h.set(enc.encode(body.length.toString(8).padStart(11, '0') + '\0'), 124);
+    h[156] = type.charCodeAt(0);
+    const b = new Uint8Array(Math.ceil(body.length / 512) * 512); b.set(body);
+    return [h, b];
+  };
+  const sha = 'a'.repeat(40);
+  const rec = `comment=${sha}\n`; const paxBody = enc.encode(`${rec.length + 3} ${rec}`);
+  const parts = [...block('pax_global_header', paxBody, 'g'), ...block('repo-x/src/a.js', enc.encode('CREATE TABLE t (id)')), ...block('repo-x/README.md', enc.encode('nei')), new Uint8Array(1024)];
+  const buf = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  const out = readTar(buf, (p) => p.endsWith('.js'));
+  assert.equal(out.commit, sha);
+  assert.deepEqual(out.files, { 'src/a.js': 'CREATE TABLE t (id)' });
+});
+
+test('ny Worker eller borte tabell vises som melding på siden', () => {
+  const copy = structuredClone(data);
+  copy.workers.push({ ...copy.workers[0], name: 'ny-tjeneste', services: [], http: [] });
+  const fl = copy.workers.find((w) => w.name === 'flights'); delete fl.tables.clubs;
+  const a = architecture(copy);
+  assert.ok(a.missing.some((m) => m.includes('ny-tjeneste')));
+  assert.ok(a.missing.some((m) => m.includes('clubs')));
+  assert.deepEqual(architecture().missing, []);
+});
