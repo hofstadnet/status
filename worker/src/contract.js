@@ -118,6 +118,10 @@ export function cleanDetail(d) {
     areas_7d: list(d.areas_7d, 40, (x) => (AREA.test(x.area) ? { area: x.area, requests: count(x.requests), errors: count(x.errors), slow: count(x.slow), avg_ms: amount(x.avg_ms), max_ms: amount(x.max_ms), last_error_at: time(x.last_error_at) } : null)),
     size_days: list(d.size_days, 31, (x) => (DAY.test(x.day) ? { day: x.day, db_bytes: count(x.db_bytes), rows: count(x.rows) } : null)),
     harvest_days: list(d.harvest_days, 31, (x) => (DAY.test(x.day) ? { day: x.day, runs: count(x.runs), new: count(x.new), errors: count(x.errors) } : null)),
+    backfill: list(d.backfill, 10, (x) => (JOB_ID.test(x.id) && count(x.total) != null ? {
+      id: x.id, label: cleanText(x.label)?.slice(0, 60) ?? null, done: Math.min(count(x.done) ?? 0, count(x.total)), total: count(x.total),
+      per_day: amount(x.per_day), rows_per_unit: amount(x.rows_per_unit), bytes_per_unit: amount(x.bytes_per_unit), store: ['d1', 'r2'].includes(x.store) ? x.store : null,
+    } : null)),
     jobs: list(d.jobs, 40, (x) => (JOB_ID.test(x.id) && JOB_STATES.includes(x.state) ? {
       id: x.id, state: x.state, last_at: time(x.last_at), ok_at: time(x.ok_at), next_at: time(x.next_at),
       ms: amount(x.ms), n: count(x.n), every_h: amount(x.every_h), error: cleanText(x.error),

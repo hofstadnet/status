@@ -368,3 +368,13 @@ td.svc-name { font-weight: 600; white-space: nowrap; }
   .usage .manual td { display: inline-block; border: 0; padding: 2px 8px 2px 0; text-align: left; }
   .usage .manual td:last-child { display: block; }
 }
+
+/* Prognosene: det som er anslag, er dempet og stiplet, det som er målt, heltrukket */
+.chart .mline.proj { stroke: var(--soft); stroke-dasharray: 6 5; opacity: .85; }
+.chart .band.proj { fill: var(--soft); opacity: .12; }
+.chart .mdot.proj { fill: var(--soft); }
+.chart-key { margin: 6px 0 0; font-size: 12px; }
+.chart-key .key-measured { color: var(--c1); font-weight: 600; }
+.chart-key .key-proj { color: var(--soft); }
+.forecast h4.sub { margin: 14px 0 6px; font-size: 14px; }
+.forecast .table-wrap + .table-wrap { margin-top: 16px; }

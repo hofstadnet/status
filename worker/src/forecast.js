@@ -10,6 +10,9 @@
 // - Lagring (D1 og R2): siste størrelse og Theil–Sen-stigningen over historikken som finnes.
 // - Usikkerheten er kvartilene av de parvise stigningene (lav og høy). Med under 14 dager å regne på er anslaget merket
 //   som usikkert.
+// - Hentinger som tjenestene melder (detail.backfill: henting bakover, import) blir ferdige: fram til da skriver de
+//   rader og legger til data i tillegg til fast drift, etterpå ikke. Linja knekker derfor når en henting er ferdig.
+//   Det hentingen står for, trekkes fra det målte nivået og den målte veksten, så det ikke telles to ganger.
 // - Egen vekst (extra, prosent per år) legges oppå: strømmene ganges med (1 + extra) per år, og lagringen vokser
 //   tilsvarende fortere. Det er for «hva om vi får flere stasjoner eller brukere».
 
@@ -59,11 +62,57 @@ export function stockModel(series, current = null) {
   return { level: current != null ? num(current) : num(last), ...ts };
 }
 
-/** Mengden for en del om m måneder: per måned for strømmer, nå-størrelsen for lagring. which: slope, lo eller hi. */
+/**
+ * Mengden for en del om m måneder: per måned for strømmer, nå-størrelsen for lagring. which: slope, lo eller hi.
+ * steps er hentingene som er med i delen: { days (til ferdig), rate (per dag så lenge den går) }. For en strøm går
+ * nivået ned med rate når hentingen er ferdig. For lagring vokser den med rate i tillegg til fast vekst til da.
+ */
 export function amountAt(c, m, extra = 0, which = 'slope') {
   const d = m * MONTH_DAYS, g = (1 + extra) ** (m / 12);
-  if (c.kind === 'flow') return Math.max(0, (c.level + c[which] * d) * MONTH_DAYS * g);
-  return Math.max(0, c.level + c[which] * d * (1 + extra));
+  const steps = c.steps || [];
+  if (c.kind === 'flow') {
+    const running = steps.reduce((t, s) => t + (s.days == null || d < s.days ? s.rate : 0), 0);
+    const base = Math.max(0, c.level - steps.reduce((t, s) => t + s.rate, 0));
+    return Math.max(0, (base + running + c[which] * d) * MONTH_DAYS * g);
+  }
+  const added = steps.reduce((t, s) => t + s.rate * (s.days == null ? d : Math.min(d, s.days)), 0);
+  return Math.max(0, c.level + c[which] * d * (1 + extra) + added);
+}
+
+/** Hentingene tjenestene melder, med dager til de er ferdige og hvor mye de skriver og legger til per dag. */
+export function backfills(reports = [], now = Date.now()) {
+  const out = [];
+  for (const r of reports) {
+    for (const b of r.report?.detail?.backfill || []) {
+      const left = Math.max(0, num(b.total) - num(b.done));
+      const perDay = num(b.per_day);
+      const days = left === 0 ? 0 : perDay > 0 ? left / perDay : null;
+      out.push({ service: r.service, id: b.id, label: b.label || b.id, done: num(b.done), total: num(b.total), left, per_day: perDay || null, days,
+        eta: days == null ? null : dayOf(now + days * DAY), store: b.store || 'd1',
+        rows_per_day: perDay && b.rows_per_unit != null && left ? perDay * b.rows_per_unit : 0,
+        bytes_per_day: perDay && b.bytes_per_unit != null && left ? perDay * b.bytes_per_unit : 0,
+        bytes_left: b.bytes_per_unit != null ? left * b.bytes_per_unit : null });
+    }
+  }
+  return out;
+}
+
+/** Legger hentingene inn i delene: skrivingen og lagringen i hoveddatabasen (d1) eller den største bøtta (r2). */
+function withBackfills(comps, list) {
+  for (const b of list) {
+    if (!(b.days > 0)) continue;
+    const mine = comps.filter((c) => c.service === b.service);
+    const pick = (item) => mine.filter((c) => c.item === item).sort((a, x) => x.level - a.level)[0];
+    const flow = pick('d1_rows_written');
+    if (flow && b.rows_per_day) flow.steps = [...(flow.steps || []), { days: b.days, rate: b.rows_per_day }];
+    const stock = pick(b.store === 'r2' ? 'r2_storage' : 'd1_storage');
+    if (stock && b.bytes_per_day) {
+      // Den målte veksten har hentingen med; fast vekst er resten
+      for (const k of ['slope', 'lo', 'hi']) stock[k] = Math.max(0, stock[k] - b.bytes_per_day);
+      stock.steps = [...(stock.steps || []), { days: b.days, rate: b.bytes_per_day }];
+    }
+  }
+  return comps;
 }
 
 /** Delene prognosen regnes av: én per type og ressurs (Worker, database, bøtte), med tjenesten den hører til. */
@@ -125,7 +174,8 @@ function crossing(f, limit) {
 export function forecast(usage, { reports = [], hist = {}, now = Date.now(), extra = 0 } = {}) {
   if (!usage) return null;
   const x = Number.isFinite(extra) ? Math.max(-0.9, Math.min(10, extra)) : 0;
-  const comps = components(usage, reports, hist, now);
+  const bf = backfills(reports, now);
+  const comps = withBackfills(components(usage, reports, hist, now), bf);
   const at = (m) => ({ months: m, date: dayOf(now + m * MONTH_DAYS * DAY), ...costAt(comps, m, x, 'slope', now), lo: costAt(comps, m, x, 'lo', now).total, hi: costAt(comps, m, x, 'hi', now).total });
   const curve = Array.from({ length: 37 }, (_, m) => { const c = at(m); return { months: m, date: c.date, total: c.total, lo: Math.min(c.lo, c.hi), hi: Math.max(c.lo, c.hi) }; });
   const limits = [];
@@ -152,10 +202,45 @@ export function forecast(usage, { reports = [], hist = {}, now = Date.now(), ext
   const minDays = comps.length ? Math.min(...comps.map((c) => c.n)) : 0;
   const stockDays = comps.filter((c) => c.kind === 'stock').map((c) => c.n);
   return {
-    at: new Date(usage.at || now).toISOString(), extra: x, horizons: HORIZONS.map(at), curve,
+    at: new Date(usage.at || now).toISOString(), extra: x, horizons: HORIZONS.map(at), curve, data: dataCurve(usage, comps, hist, x, now),
+    backfills: bf.map(({ rows_per_day, bytes_per_day, ...b }) => ({ ...b, rows_per_day: Math.round(rows_per_day), bytes_per_day: Math.round(bytes_per_day) })),
+    steady: steadyGrowth(comps),
     limits: limits.sort((a, b) => (a.months ?? 1e9) - (b.months ?? 1e9)),
     basis: { flow_days: Math.max(0, ...comps.filter((c) => c.kind === 'flow').map((c) => c.n)), stock_days: stockDays.length ? Math.max(...stockDays) : 0, uncertain: minDays < MIN_DAYS || (stockDays.length ? Math.max(...stockDays) : 0) < MIN_DAYS, max_months: MAX_MONTHS },
   };
+}
+
+/**
+ * Data som ligger lagret (D1 og R2): målt per dag de siste 30 dagene, og prognosen per måned i tre år med lav og høy.
+ * Målt D1 kommer fra den egne historikken; dager før den finnes, bruker første kjente størrelse.
+ */
+export function dataCurve(usage, comps, hist = {}, extra = 0, now = Date.now()) {
+  const days = Array.from({ length: 30 }, (_, i) => dayOf(now - (29 - i) * DAY));
+  const histDays = Object.keys(hist || {}).sort();
+  const d1Now = Object.values(usage?.d1 || {}).reduce((t, d) => t + num(d.bytes), 0);
+  const d1At = (day) => {
+    const known = histDays.filter((d) => d <= day).at(-1) ?? histDays[0];
+    return known ? Object.values(hist[known]).reduce((t, v) => t + num(v), 0) : d1Now;
+  };
+  const history = days.map((day) => {
+    const r2 = Object.values(usage?.r2 || {}).map((b) => b.bytes?.[day]).filter((v) => Number.isFinite(v));
+    return r2.length ? { day, bytes: Math.round(r2.reduce((t, v) => t + v, 0) + (day === dayOf(now) ? d1Now : d1At(day))) } : null;
+  }).filter(Boolean);
+  const stock = comps.filter((c) => c.kind === 'stock');
+  const sum = (m, which) => stock.reduce((t, c) => t + amountAt(c, m, extra, which), 0);
+  const curve = Array.from({ length: 37 }, (_, m) => { const a = sum(m, 'lo'), b = sum(m, 'hi'); return { months: m, date: dayOf(now + m * MONTH_DAYS * DAY), bytes: Math.round(sum(m, 'slope')), lo: Math.round(Math.min(a, b)), hi: Math.round(Math.max(a, b)) }; });
+  return { history, curve };
+}
+
+/** Fast tilvekst per tjeneste og type: byte per dag lagret og skrevne rader per dag, uten hentingene. */
+export function steadyGrowth(comps) {
+  const out = {};
+  for (const c of comps) {
+    const o = (out[c.service] ??= { bytes_per_day: 0, rows_per_day: 0 });
+    if (c.kind === 'stock') o.bytes_per_day += Math.max(0, c.slope);
+    if (c.item === 'd1_rows_written') o.rows_per_day += Math.max(0, c.level - (c.steps || []).reduce((t, s) => t + s.rate, 0));
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, { bytes_per_day: Math.round(v.bytes_per_day), rows_per_day: Math.round(v.rows_per_day) }]));
 }
 
 /** Én rad i den egne historikken over størrelsen på databasene: { dag: { database: byte } }, høyst 400 dager. */

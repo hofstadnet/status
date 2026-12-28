@@ -607,10 +607,12 @@ function forecastView(f) {
   const parts = [];
   if (f.basis.uncertain) parts.push(el('p', 'health', `Usikkert: bare ${f.basis.flow_days} dager med bruk og ${f.basis.stock_days} dager med størrelse å regne på. Anslaget blir sikrere for hver dag, og databasene får egen historikk fra nå.`));
   parts.push(forecastChart(f));
+  if (f.data?.curve?.length) parts.push(dataChart(f));
   const svcs = [...new Set(f.horizons.flatMap((h) => Object.keys(h.by_service)))].filter((k) => f.horizons.some((h) => h.by_service[k] >= 0.01));
   parts.push(table([['Om'], ['Måned'], ['Per måned', 'num'], ['Lav – høy', 'num'], ...svcs.map((k) => [`${COST_SVC[k] || k} over planen`, 'num wide'])],
     f.horizons.map((h) => [{ text: h.months < 12 ? `${h.months} mnd.` : `${h.months / 12} år` }, { text: yearMonth(h.date) }, { text: usd(h.total), cls: 'num' },
       { text: `${usd(Math.min(h.lo, h.hi))} – ${usd(Math.max(h.lo, h.hi))}`, cls: 'num' }, ...svcs.map((k) => ({ text: usd(h.by_service[k] || 0), cls: 'num wide' }))])));
+  parts.push(...basisView(f));
   const amt = (l, v) => (l.kind === 'bytes' ? bytesText(v) : countText(v));
   parts.push(el('h3', 'sub', 'Når grensene nås'));
   const rows = f.limits.filter((l) => l.months != null || l.now / l.limit >= 0.1);
@@ -620,13 +622,69 @@ function forecastView(f) {
       { text: l.months == null && !l.earliest ? '–' : `${yearMonth(l.earliest)} – ${l.latest ? yearMonth(l.latest) : 'senere'}` },
       { text: usd(l.cost_then), cls: 'num' }, { text: COST_SVC[l.service] || l.service || '–' }]))
     : el('p', 'quiet', 'Ingen grenser nås innen 10 år med denne veksten.'));
-  parts.push(el('p', 'quiet', `Prognosen følger den målte veksten: fast drift er medianen per døgn siste 14 dager, og veksten er den typiske stigningen over de siste 30 dagene, så engangsjobber som henting bakover ikke teller. Lagring følger historikken for størrelsen. Lav og høy er spredningen i den målte veksten. Egen vekst legges oppå, for eksempel flere stasjoner eller brukere. D1 har en grense på 10 GB per database, som ikke kan økes. Prisene er fra ${PRICE_NOTE}.`));
+  parts.push(el('p', 'quiet', `Prognosen følger den målte veksten: fast drift er medianen per døgn siste 14 dager, og veksten er den typiske stigningen over de siste 30 dagene, så enkeltstående engangsjobber ikke teller. Hentinger som tjenestene melder, regnes med til de er ferdige, og så faller skrivingen og lagringen vokser bare med fast tilvekst. Lagring følger historikken for størrelsen. Lav og høy er spredningen i den målte veksten. Egen vekst legges oppå, for eksempel flere stasjoner eller brukere. D1 har en grense på 10 GB per database, som ikke kan økes. Prisene er fra ${PRICE_NOTE}.`));
   return parts;
 }
+// Data som ligger lagret: målt de siste 30 dagene (heltrukket) og anslaget tre år fram (dempet og stiplet), med et
+// merke der en henting blir ferdig, så knekken i linja kan leses.
+function dataChart(f) {
+  const fig = el('figure', 'chart');
+  fig.append(el('figcaption', null, 'Data lagret i D1 og R2: målt siste 30 dager og anslag tre år fram'));
+  const hist = f.data.history, pts = f.data.curve;
+  const W = 640, H = 200, L = 6, R = 6, T = 16, B = 20, split = 0.2;
+  const hi = Math.max(...pts.map((p) => p.hi), ...hist.map((p) => p.bytes), 1) * 1.05;
+  // Venstre femdel er de målte 30 dagene, resten de neste 36 månedene
+  const xh = (i) => L + (W - L - R) * split * (hist.length > 1 ? i / (hist.length - 1) : 1);
+  const xf = (m) => L + (W - L - R) * (split + (1 - split) * (m / 36));
+  const y = (v) => T + (H - T - B) * (1 - v / hi);
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Data lagret: nå ${bytesText(pts[0].bytes)}, om ett år ${bytesText(pts[12].bytes)}, om tre år ${bytesText(pts[36].bytes)} (anslag).` });
+  for (const fr of [0, 0.5, 1]) g.append(svg('line', { x1: L, x2: W - R, y1: y(hi * fr), y2: y(hi * fr), class: fr ? 'grid' : 'axis' }));
+  g.append(svg('line', { x1: xf(0), x2: xf(0), y1: T, y2: H - B, class: 'grid' }));
+  const band = pts.map((p) => `${xf(p.months).toFixed(1)} ${y(p.hi).toFixed(1)}`).join('L') + 'L' + [...pts].reverse().map((p) => `${xf(p.months).toFixed(1)} ${y(p.lo).toFixed(1)}`).join('L');
+  g.append(svg('path', { d: `M${band}Z`, class: 'band proj' }));
+  g.append(svg('path', { d: 'M' + pts.map((p) => `${xf(p.months).toFixed(1)} ${y(p.bytes).toFixed(1)}`).join('L'), class: 'mline proj' }));
+  if (hist.length) g.append(svg('path', { d: 'M' + hist.map((p, i) => `${xh(i).toFixed(1)} ${y(p.bytes).toFixed(1)}`).join('L'), class: 'mline c1' }));
+  g.append(svg('circle', { cx: xf(0), cy: y(pts[0].bytes), r: 4, class: 'mdot c1' }));
+  for (const b of (f.backfills || []).filter((b) => b.days > 0 && b.days < 36 * 30.4)) {
+    const m = b.days / 30.4;
+    g.append(svg('circle', { cx: xf(m), cy: y(pts[Math.min(36, Math.round(m))].bytes), r: 3, class: 'mdot proj' }));
+  }
+  g.append(svg('text', { x: L, y: 11, class: 'tick' }, `0 – ${bytesText(hi)}`));
+  g.append(svg('text', { x: L, y: H - 5, class: 'tick' }, '30 d. siden'));
+  g.append(svg('text', { x: xf(0), y: H - 5, class: 'tick mid' }, 'Nå'));
+  g.append(svg('text', { x: xf(12), y: H - 5, class: 'tick mid' }, '1 år'));
+  g.append(svg('text', { x: W - R, y: H - 5, class: 'tick end' }, '3 år'));
+  g.append(svg('text', { x: W - R, y: Math.max(T + 10, y(pts[36].bytes) - 8), class: 'tick end' }, bytesText(pts[36].bytes)));
+  fig.append(g);
+  const key = el('p', 'quiet chart-key');
+  key.append(el('span', 'key-measured', 'Heltrukket: målt'), ' · ', el('span', 'key-proj', 'Stiplet og grå: anslag'), ' · Prikkene viser når en henting blir ferdig.');
+  fig.append(key);
+  return fig;
+}
+
+// Hva prognosen bygger på: fast tilvekst per tjeneste, og hentingene som pågår og når de blir ferdige
+function basisView(f) {
+  const out = [el('h3', 'sub', 'Hva prognosen bygger på'), el('h4', 'sub', 'Fast tilvekst')];
+  const svcs = Object.entries(f.steady || {}).filter(([, v]) => v.bytes_per_day || v.rows_per_day).sort((a, b) => b[1].rows_per_day - a[1].rows_per_day);
+  if (svcs.length) out.push(table([['Tjeneste'], ['Fast tilvekst lagret per døgn', 'num'], ['Skrevne rader per døgn', 'num']],
+    svcs.map(([k, v]) => [{ text: COST_SVC[k] || k }, { text: bytesText(v.bytes_per_day), cls: 'num' }, { text: countText(v.rows_per_day), cls: 'num' }])));
+  const bf = f.backfills || [];
+  out.push(el('h4', 'sub', 'Hentinger som pågår'));
+  if (bf.length) {
+    out.push(table([['Henting'], ['Tjeneste'], ['Ferdig', 'num'], ['Igjen', 'num'], ['Ferdig ca.'], ['Skriver per døgn til da', 'num']],
+      bf.map((b) => [{ text: b.label }, { text: COST_SVC[b.service] || b.service }, { text: pct(b.total ? (b.done / b.total) * 100 : 100, 0), cls: 'num' },
+        { text: b.bytes_left != null ? `${countText(b.left)} (${bytesText(b.bytes_left)})` : countText(b.left), cls: 'num' },
+        { text: b.left === 0 ? 'ferdig' : b.eta ? dayText(b.eta) : 'ukjent' }, { text: b.rows_per_day ? countText(b.rows_per_day) : '–', cls: 'num' }])));
+  } else {
+    out.push(el('p', 'quiet', 'Ingen tjeneste melder hentinger som pågår. Pågår det en henting bakover, regnes den som fast drift til den er over, og anslaget blir for høyt.'));
+  }
+  return out;
+}
+const dayText = (d) => { const [y, m, dd] = d.split('-'); return `${+dd}.${+m}.${y}`; };
 const PRICE_NOTE = 'prislistene hentet 26.12.2026, med R2-prisen som øker 15.3.2027';
 function forecastChart(f) {
   const fig = el('figure', 'chart');
-  fig.append(el('figcaption', null, 'Kostnad per måned de neste tre årene (anslag, med lav og høy)'));
+  fig.append(el('figcaption', null, 'Kostnad per måned: denne måneden (blå) og anslag tre år fram, med lav og høy'));
   const pts = f.curve;
   const W = 640, H = 200, L = 6, R = 6, T = 16, B = 20;
   const hi = Math.max(...pts.map((p) => p.hi), 10) * 1.05;
@@ -635,10 +693,12 @@ function forecastChart(f) {
   const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Kostnad per måned: nå ${usd(pts[0].total)}, om ett år ${usd(pts[12].total)}, om tre år ${usd(pts[36].total)}.` });
   for (const fr of [0, 0.5, 1]) g.append(svg('line', { x1: L, x2: W - R, y1: y(hi * fr), y2: y(hi * fr), class: fr ? 'grid' : 'axis' }));
   const band = pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.hi).toFixed(1)}`).join('L') + 'L' + [...pts].reverse().map((p) => `${x(p.months).toFixed(1)} ${y(p.lo).toFixed(1)}`).join('L');
-  g.append(svg('path', { d: `M${band}Z`, class: 'band c1' }));
-  g.append(svg('path', { d: 'M' + pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.total).toFixed(1)}`).join('L'), class: 'mline c1' }));
+  // Alt etter nå er anslag: dempet og stiplet. Punktet for denne måneden bygger på målt bruk.
+  g.append(svg('path', { d: `M${band}Z`, class: 'band proj' }));
+  g.append(svg('path', { d: 'M' + pts.map((p) => `${x(p.months).toFixed(1)} ${y(p.total).toFixed(1)}`).join('L'), class: 'mline proj' }));
+  g.append(svg('circle', { cx: x(0), cy: y(pts[0].total), r: 5, class: 'mdot c1' }));
   for (const h of f.horizons) {
-    g.append(svg('circle', { cx: x(h.months), cy: y(h.total), r: 4, class: 'mdot c1' }));
+    g.append(svg('circle', { cx: x(h.months), cy: y(h.total), r: 4, class: 'mdot proj' }));
     // Tallene står ved 1 og 3 år, der det er plass; alle står i tabellen under
     if (h.months >= 12) g.append(svg('text', { x: Math.min(W - R - 2, x(h.months)), y: Math.max(T + 10, y(h.total) - 8), class: `tick${h.months === 36 ? ' end' : ' mid'}` }, usd(h.total)));
   }
