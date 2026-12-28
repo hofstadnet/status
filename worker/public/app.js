@@ -684,6 +684,9 @@ function costPanel(c, missing) {
     fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));
   card.append(dl);
   if (b.over) card.append(el('p', 'health', `Anslaget for måneden er over budsjettet på ${usd(b.amount)}.`));
+  // En del av tallene er fra en eldre måling eller mangler: anslaget kan være for lavt
+  const old = Object.entries(c.stale || {}).map(([k, at]) => `${k === 'd1' ? 'databasene' : 'loggene'} ${at ? `er fra ${new Date(at).toLocaleString('nb-NO', { timeZone: 'Europe/Oslo' })}` : 'mangler'}`);
+  if (old.length) card.append(el('p', 'health', `Usikkert: tallene for ${old.join(', og ')}, fordi Cloudflare ikke svarte. Anslaget kan være for lavt.`));
   card.append(el('p', 'quiet', `Beregnet av listeprisene for ${c.plan} (hentet ${c.prices_fetched}) og bruken hittil, ikke fakturaen. Planen koster ${usd(c.base)} i måneden og har mye med. Bare det over koster ekstra. Anslaget bruker snittet av de siste 7 dagene for resten av måneden.`));
   w.append(card);
 

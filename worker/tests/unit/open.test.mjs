@@ -7,13 +7,14 @@ import { okShare } from '../../src/store.js';
 const summary = [
   { name: 'hofstad.net', url: 'https://hofstad.net/', slug: 'hofstad-net', status: 'up', uptimeDay: '100.00%', uptimeWeek: '99.50%', uptimeMonth: '99.90%', uptimeYear: '99.9%', timeDay: 120, timeWeek: 130, timeMonth: 140 },
   { name: 'Flylogg', url: 'https://flights.hofstad.net/', slug: 'flylogg', status: 'up', uptimeDay: '100.00%', uptimeWeek: '100.00%', uptimeMonth: '100.00%', timeWeek: 200 },
+  { name: 'Samlet side', url: 'https://app.hofstad.net/', slug: 'samlet-side', status: 'up' },
   { name: 'Ukjent', url: 'https://example.invalid/', slug: 'ukjent', status: 'down' },
   { name: 'Ødelagt', url: 'ikke en adresse', slug: 'x', status: 'up' },
 ];
 
 test('grupperer adressene etter vertsnavn og dropper ukjente', () => {
   const g = groupSites(summary, { flylogg: '2026-12-25T10:00:00.000Z' });
-  assert.deepEqual(g.map((x) => x.id), ['hofstad', 'flights', 'wx']);
+  assert.deepEqual(g.map((x) => x.id), ['hofstad', 'flights', 'wx', 'app']);
   assert.equal(g[0].checks.length, 1);
   assert.equal(g[0].checks[0].uptime.week, 99.5);
   assert.equal(g[1].checks[0].changed, '2026-12-25T10:00:00.000Z');

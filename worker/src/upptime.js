@@ -9,6 +9,8 @@ export const GROUPS = [
   { id: 'hofstad', name: 'hofstad.net', host: 'hofstad.net', url: 'https://hofstad.net/', service: null },
   { id: 'flights', name: 'Flylogg', host: 'flights.hofstad.net', url: 'https://flights.hofstad.net/', service: 'flights' },
   { id: 'wx', name: 'Været', host: 'wx.hofstad.net', url: 'https://wx.hofstad.net/', service: 'wx' },
+  // Den samlede siden, der brukerne bruker Flylogg, Været og Status. Skallet har ingen jobber og sender ingen rapport
+  { id: 'app', name: 'Samlet side', host: 'app.hofstad.net', url: 'https://app.hofstad.net/', service: null },
 ];
 
 const UP = ['up', 'degraded', 'down'];

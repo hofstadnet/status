@@ -244,6 +244,8 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
     prices_age_days: Math.floor((now - Date.parse(PRICES.fetched)) / 864e5), prices_stale: (now - Date.parse(PRICES.fetched)) / 864e5 > PRICE_MAX_AGE_DAYS,
     base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
     logs_missing: !usage.logs,
-    budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null },
+    // Deler med tall fra en eldre måling (src/usage.js): når de er fra, eller null når de aldri er hentet
+    stale: usage.stale || null,
+    budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null, uncertain: !usage.logs || !!usage.stale },
   };
 }

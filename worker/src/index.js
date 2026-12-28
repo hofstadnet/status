@@ -159,7 +159,7 @@ export default {
       // Bruken hos Cloudflare og det som utløper endrer seg sakte: én gang i timen, én skriving hver
       if (minute < 5) {
         try {
-          const u = await fetchUsage(env);
+          const u = await fetchUsage(env, { prev: (await getKv(env.STATUS_DB, 'usage'))?.value });
           if (u) {
             await putKv(env.STATUS_DB, 'usage', u);
             // Størrelsen på hver database, én gang i døgnet, til vekstprognosen (src/forecast.js)
