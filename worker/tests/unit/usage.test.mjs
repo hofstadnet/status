@@ -95,6 +95,16 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
   const x = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher: down });
   assert.deepEqual(x.stale, { d1: null });
   assert.equal(x.logs, null);
+  // Feiler den igjen etter en kald start, er D1 fortsatt aldri målt: tiden for forrige forsøk er ikke en måling (F23)
+  const x2 = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now: now + 36e5, fetcher: down, prev: x });
+  assert.deepEqual(x2.stale, { d1: null });
+  const sat = saturation(x2, now + 36e5);
+  assert.ok(!sat.items.some((i) => i.id.startsWith('d1_')), 'ingen null i forbruk for D1');
+  assert.ok(sat.manual.some((m) => m.service === 'D1' && m.state === 'missing'));
+  // Så svarer den: tallene er ferske igjen
+  const x3 = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now: now + 72e5, fetcher, prev: x2 });
+  assert.equal(x3.stale, undefined);
+  assert.ok(saturation(x3, now + 72e5).items.some((i) => i.id === 'd1_storage'));
   // En vellykket, tom liste er null i forbruk, og ikke usikker
   const empty = async (url, opt) => (url.includes('/d1/database') ? new Response(JSON.stringify({ result: [] })) : fetcher(url, opt));
   const y = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher: empty });

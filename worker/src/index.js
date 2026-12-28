@@ -21,7 +21,7 @@ import { openSummary } from './open.js';
 import { runProbes, trimProbes } from './probe.js';
 import { fetchUsage } from './usage.js';
 import { costs } from './cost.js';
-import { appendHist, updatePace } from './forecast.js';
+import { appendHist, histDue, updatePace } from './forecast.js';
 import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema, reports } from './store.js';
 import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
@@ -161,9 +161,10 @@ export default {
           const u = await fetchUsage(env, { prev: (await getKv(env.STATUS_DB, 'usage'))?.value });
           if (u) {
             await putKv(env.STATUS_DB, 'usage', u);
-            // Størrelsen på hver database, én gang i døgnet, til vekstprognosen (src/forecast.js)
+            // Størrelsen på hver database, én gang i døgnet, til vekstprognosen (src/forecast.js). Bare fra en måling der
+            // lista over databasene svarte, så en feil rett etter midnatt ikke blir dagens tall og stenger for en riktig senere
             const hist = await getKv(env.STATUS_DB, 'd1_hist');
-            if (!hist?.value?.[new Date().toISOString().slice(0, 10)]) await putKv(env.STATUS_DB, 'd1_hist', appendHist(hist?.value, u));
+            if (histDue(hist?.value, u)) await putKv(env.STATUS_DB, 'd1_hist', appendHist(hist?.value, u));
             // Farten på hentingene tjenestene melder, når de ikke oppgir den selv (én skriving i timen)
             const list = await reports(env.STATUS_DB, services(env));
             if (list.some((r) => r.report?.detail?.backfill?.length)) await putKv(env.STATUS_DB, 'bf_pace', updatePace((await getKv(env.STATUS_DB, 'bf_pace'))?.value, list));

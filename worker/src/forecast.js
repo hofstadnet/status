@@ -322,6 +322,10 @@ export function steadyGrowth(comps) {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, { bytes_per_day: Math.round(v.bytes_per_day), rows_per_day: Math.round(v.rows_per_day) }]));
 }
 
+/** Om dagens rad i historikken skal skrives: bare én gang i døgnet, og bare fra en måling der lista over databasene
+ *  svarte. En feil rett etter midnatt blir da ikke dagens tall, og en riktig måling senere samme dag kommer med. */
+export const histDue = (hist, usage, now = Date.now()) => !!usage && !(usage.stale && 'd1' in usage.stale) && !hist?.[dayOf(now)];
+
 /** Én rad i den egne historikken over størrelsen på databasene: { dag: { database: byte } }, høyst 400 dager. */
 export function appendHist(hist, usage, now = Date.now(), keep = 400) {
   const h = { ...(hist || {}) };

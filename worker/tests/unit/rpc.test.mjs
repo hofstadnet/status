@@ -35,13 +35,33 @@ test('report svarer som kontrakten sier, også på en rapport som ikke følger s
   assert.deepEqual((await db.prepare('SELECT service, state FROM reports').all()).results, [{ service: 'wx', state: 'ok' }]);
 });
 
+test('en forsinket eller dobbel rapport overskriver ikke en nyere feil, og gjør ikke tjenesten ferskere (F16)', async () => {
+  const { saveReport, reports } = await import('../../src/store.js');
+  const db = await memoryD1();
+  const t10 = Date.parse('2026-12-28T10:00:00Z');
+  const snap = (at, state) => ({ schema: 'hofstadnet-status/1', service: 'wx', at: new Date(at).toISOString(), ok: state === 'ok', state, version: 'x' });
+  assert.deepEqual(await saveReport(db, snap(t10, 'down'), t10), { stored: true });
+  // Observert 09:00, mottatt 10:02
+  assert.deepEqual(await saveReport(db, snap(t10 - 3600e3, 'ok'), t10 + 120e3), { stored: false });
+  // Samme rapport på nytt kl. 10:10
+  assert.deepEqual(await saveReport(db, snap(t10, 'down'), t10 + 600e3), { stored: false });
+  const row = (await db.prepare('SELECT state, received FROM reports').all()).results[0];
+  assert.deepEqual(row, { state: 'down', received: t10 });
+  assert.deepEqual((await db.prepare('SELECT state FROM report_log').all()).results, [{ state: 'down' }], 'loggen får bare den lagrede');
+  const [wx] = await reports(db, ['wx'], t10 + 120e3);
+  assert.equal(wx.report.state, 'down');
+  // En nyere rapport lagres som før
+  assert.deepEqual(await saveReport(db, snap(t10 + 300e3, 'ok'), t10 + 300e3), { stored: true });
+  assert.equal((await db.prepare('SELECT state FROM reports').all()).results[0].state, 'ok');
+});
+
 /** D1 i minnet, nok til mottaket, med node:sqlite. */
 async function memoryD1() {
   const { DatabaseSync } = await import('node:sqlite');
   const sql = new DatabaseSync(':memory:');
   const stmt = (q, args = []) => ({
     bind: (...a) => stmt(q, a),
-    run: async () => { sql.prepare(q).run(...args); return { success: true, meta: {} }; },
+    run: async () => { const r = sql.prepare(q).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; },
     all: async () => ({ results: sql.prepare(q).all(...args).map((r) => ({ ...r })) }),
     first: async () => { const r = sql.prepare(q).get(...args); return r ? { ...r } : null; },
   });

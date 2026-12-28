@@ -62,6 +62,9 @@ const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accou
   ops: r2OperationsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests}dimensions{date actionType}}
 }}}`;
 
+/** Om databasene aldri er målt: lista over dem har ikke svart i noen måling (stale.d1 er null). */
+export const d1NeverMeasured = (usage) => !!usage?.stale && 'd1' in usage.stale && usage.stale.d1 == null;
+
 /** Henter bruken de siste 30 dagene, gruppert per dag (Analytics gir høyst 32 dager per spørring). Kaster når Cloudflare
  * ikke svarer. Svarer ikke lista over databasene eller loggene, beholdes tallene fra forrige måling (`prev`) for den
  * delen, og `stale` sier fra når de er fra (null: aldri hentet), så en tom del aldri ser ut som null i forbruk. */
@@ -81,8 +84,11 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
   const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
   const listOk = Array.isArray(list?.result);
   const stale = {};
-  if (!listOk) { out.d1 = prev?.d1 ? structuredClone(prev.d1) : {}; stale.d1 = prev?.stale?.d1 ?? prev?.at ?? null; }
-  if (!obs && prev?.logs) { out.logs = structuredClone(prev.logs); stale.logs = prev?.stale?.logs ?? prev?.at ?? null; }
+  // Tidspunktet i stale er siste vellykkede måling av den delen. Var den alt gammel (eller aldri hentet: null) i
+  // forrige måling, arves det tidspunktet, ikke tiden for forrige forsøk
+  const since = (part) => (prev?.stale && part in prev.stale ? prev.stale[part] : prev?.at ?? null);
+  if (!listOk) { out.d1 = prev?.d1 ? structuredClone(prev.d1) : {}; stale.d1 = since('d1'); }
+  if (!obs && prev?.logs) { out.logs = structuredClone(prev.logs); stale.logs = since('logs'); }
   if (Object.keys(stale).length) out.stale = stale;
   for (const d of list?.result || []) {
     const name = clean(d.name);
@@ -192,19 +198,21 @@ export function saturation(usage, now = Date.now()) {
   const { days, left } = monthDays(now), last7 = lastDays(now, 7), last14 = lastDays(now, 14), last30 = lastDays(now, 30);
   const month = (series) => { const used = sumDays(series, days), rate = sumDays(series, last7) / 7; return { used, projected: used + rate * left }; };
   const merge = (list, key) => { const o = {}; for (const x of list) for (const [d, v] of Object.entries(x[key] || {})) o[d] = num(o[d]) + num(v); return o; };
-  const d1 = Object.values(usage.d1), workers = Object.values(usage.workers), r2 = Object.values(usage.r2);
+  // Er databasene aldri målt (lista har ikke svart siden målingene startet), står de under «Ikke hentet» i stedet for som 0
+  const d1Unknown = d1NeverMeasured(usage);
+  const d1 = d1Unknown ? [] : Object.values(usage.d1), workers = Object.values(usage.workers), r2 = Object.values(usage.r2);
   const items = [];
   const add = (id, val, extra = {}) => { const p = PLAN[id]; items.push({ id, service: p.service, label: p.label, per: p.per, unit: p.unit || 'count', limit: p.limit, ...val, share: (val.projected ?? val.used) / p.limit, ...extra }); };
 
   add('workers_requests', month(merge(workers, 'requests')));
   add('workers_cpu', month(merge(workers, 'cpu_ms')));
-  add('d1_rows_written', month(merge(d1, 'written')));
-  add('d1_rows_read', month(merge(d1, 'read')));
+  if (!d1Unknown) add('d1_rows_written', month(merge(d1, 'written')));
+  if (!d1Unknown) add('d1_rows_read', month(merge(d1, 'read')));
   add('r2_class_a', month(usage.r2ops.a));
   add('r2_class_b', month(usage.r2ops.b));
   const d1bytes = d1.reduce((t, x) => t + num(x.bytes), 0);
-  add('d1_storage', { used: d1bytes, projected: null });
-  const biggest = Object.entries(usage.d1).sort((a, b) => num(b[1].bytes) - num(a[1].bytes))[0];
+  if (!d1Unknown) add('d1_storage', { used: d1bytes, projected: null });
+  const biggest = d1Unknown ? null : Object.entries(usage.d1).sort((a, b) => num(b[1].bytes) - num(a[1].bytes))[0];
   if (biggest) add('d1_db_max', { used: num(biggest[1].bytes), projected: null }, { what: biggest[0] });
   const r2series = last30.map((d) => { const v = r2.map((b) => b.bytes?.[d]).filter((x) => x != null); return v.length ? v.reduce((t, x) => t + x, 0) : null; });
   const r2now = [...r2series].reverse().find((v) => v != null) ?? 0;
@@ -217,7 +225,7 @@ export function saturation(usage, now = Date.now()) {
   if (usage.access?.seats != null) add('access_seats', { used: usage.access.seats, projected: null });
 
   // Skrevne rader per database: fast drift og engangsjobber hittil i måneden
-  const writers = Object.entries(usage.d1).map(([name, x]) => {
+  const writers = Object.entries(d1Unknown ? {} : usage.d1).map(([name, x]) => {
     const base = median(last14.map((d) => num(x.written?.[d])));
     const used = sumDays(x.written, days);
     const spikes = days.reduce((t, d) => t + Math.max(0, num(x.written?.[d]) - base), 0);
@@ -237,6 +245,8 @@ export function saturation(usage, now = Date.now()) {
  */
 export function manual(usage, buckets = []) {
   const out = [];
+  if (d1NeverMeasured(usage)) out.push({ service: 'D1', label: 'Databasene (D1)', limit: 'Lagring og rader per måned (planen)', state: 'missing',
+    need: 'Lista over databasene har ikke svart siden målingene startet, så forbruket er ukjent. Tallene kommer når den svarer.' });
   if (!usage?.logs) out.push({ service: 'Logger', label: 'Logger (Observability)', limit: '50 GB inn og 10 GB lagret per måned', state: 'missing',
     need: 'Tokenet «status-analytics» får ikke svar fra Observability. Det trenger «Observability Read».' });
   if (usage?.access?.seats == null) out.push({ service: 'Access', label: 'Plasser i Access', limit: '50 gratis', state: 'missing',
