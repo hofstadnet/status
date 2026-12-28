@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { theilSen, flowModel, stockModel, amountAt, forecast, appendHist, backfills, D1_DB_LIMIT } from '../../src/forecast.js';
+import { histDue, theilSen, flowModel, stockModel, amountAt, forecast, appendHist, backfills, D1_DB_LIMIT } from '../../src/forecast.js';
 
 const DAY = 864e5;
 const now = Date.parse('2026-12-26T12:00:00Z');
@@ -140,4 +140,13 @@ test('rimelighetssjekken: en henting som ikke forklarer skrivingen gjør prognos
   // Forklarer hentingen det meste av skrivingen, holder anslaget
   const ok = forecast(usage, { reports: [{ service: 'wx', report: { detail: { backfill: [{ id: 'series', done: 3500, total: 3900, per_day: 400, rows_per_unit: 8000, store: 'd1' }] } } }], now });
   assert.equal(ok.check.ok, true);
+});
+
+test('historikken over databasene får bare dagens tall fra en måling der lista svarte, også over midnatt (F23)', () => {
+  const t = Date.parse('2026-12-29T00:03:00Z');
+  const bad = { at: t, d1: {}, stale: { d1: null } }, good = { at: t + 36e5, d1: { a: { bytes: 5 } } };
+  assert.equal(histDue({}, bad, t), false, 'feil rett etter midnatt skrives ikke');
+  assert.equal(histDue({}, { ...bad, stale: { d1: t - 36e5 } }, t), false, 'gamle tall fra i går heller ikke');
+  assert.equal(histDue({}, good, t + 36e5), true, 'riktig måling senere samme dag');
+  assert.equal(histDue({ '2026-12-29': { a: 5 } }, good, t + 72e5), false, 'én gang i døgnet');
 });

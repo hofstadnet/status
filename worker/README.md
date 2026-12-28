@@ -67,7 +67,9 @@ kontrakten. Den daglige kontrollen i hofstadnet/operations (`contracts.json`) me
 | `detail` (valgfritt)                              | Grafdata (`api_days`, `areas_7d`, `size_days`, `harvest_days`), jobbene (`jobs`: tilstand, sist kjørt, sist i orden, neste, tid, antall, takt, kort feiltekst) og hendelsene (`events`: tid, revisjon eller feil, handling, `owner`/`user`/`system`) |
 
 Aldri navn på kilder eller stasjoner, brukere eller adresser. Feiltekstene i `detail.jobs` renses for adresser igjen her
-(`cleanText`). Rapporter over 48 KB avvises.
+(`cleanText`). Rapporter over 48 KB avvises. En rapport lagres bare når `at` er senere enn i den som er lagret
+(`reports.observed`): en forsinket eller dobbel rapport overskriver ikke en nyere feil, og gjør ikke tjenesten ferskere.
+Den kvitteres med `{ ok: true }`, men står ikke i loggen.
 
 ### Koblingen til OpenTelemetry
 
@@ -144,7 +146,10 @@ tallene på nytt.
   `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
   Grensene står i `src/usage.js` (`PLAN`, `manual`) med datoen de ble hentet. Bare tall og navn på egne databaser, Workere og bøtter.
   Svarer ikke D1-listen eller loggene, beholdes tallene fra forrige måling for den delen, med tidspunktet i `stale`, og
-  Kostnad viser at anslaget er usikkert (`budget.uncertain`). En tom del regnes aldri som null i forbruk.
+  Kostnad viser at anslaget er usikkert (`budget.uncertain`). En tom del regnes aldri som null i forbruk: er databasene
+  aldri målt (`stale.d1` er null), står de under «Ikke hentet automatisk» i stedet for som 0. Tidspunktet i `stale` er
+  siste vellykkede måling, også etter flere feil på rad. Vekstprognosen (`d1_hist`) får dagens tall bare fra en måling
+  der lista svarte (`histDue`), så en feil rett etter midnatt ikke stenger for en riktig måling senere samme dag.
 - **Det som utløper** (fanen Avhengigheter): tokens, domenet og `security.txt`, med dager igjen, hvor de brukes og
   hvordan de fornyes. Lista ligger i tabellen `expiry` i databasen (`src/expiry.js`), ikke i et åpent repo, og bare
   eieren ser og endrer den. Første gang hentes den én gang fra `expiry.json` i hofstadnet/operations

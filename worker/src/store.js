@@ -38,18 +38,27 @@ export async function ensureSchema(db) {
   await addColumn(db, 'reports', 'version', 'TEXT');
   // Hvorfor tilstanden ikke var i orden (src/reason.js), til overgangene i Logg
   await addColumn(db, 'report_log', 'reason', 'TEXT');
+  // Når tjenesten så tilstanden (`at` i rapporten), i tillegg til når rapporten kom (received). En rapport som kommer
+  // sent, og som er eldre enn den som er lagret, endrer ingenting (saveReport)
+  await addColumn(db, 'reports', 'observed', 'INTEGER');
   // Hvordan hvert punkt i expiry fornyes: lenken dit det lages, kommandoen, jobben etterpå og sjekken (src/expiry.js)
   for (const c of ['renew_url', 'command', 'job_url', 'verify']) await addColumn(db, 'expiry', c, 'TEXT');
   done.add(db);
 }
 
+/** Lagrer rapporten bare når den er sett senere enn den som er lagret (`at`). En forsinket eller dobbel rapport kan da
+ *  verken overskrive en nyere feil eller gjøre tjenesten ferskere enn den er. Loggen får bare rapportene som ble
+ *  lagret, så overgangene og andelen «ok» følger det samme. Gir { stored }. */
 export async function saveReport(db, snap, now = Date.now()) {
   await ensureSchema(db);
-  await db.batch([
-    db.prepare('INSERT INTO reports (service, received, state, body, version) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (service) DO UPDATE SET received = ?2, state = ?3, body = ?4, version = ?5')
-      .bind(snap.service, now, snap.state, JSON.stringify(snap), snap.version),
-    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state, reason) VALUES (?1, ?2, ?3, ?4)').bind(snap.service, now, snap.state, snap.state === 'ok' ? null : reasonText(snap) || null),
+  const observed = Date.parse(snap.at);
+  const r = await db.batch([
+    db.prepare('INSERT INTO reports (service, received, state, body, version, observed) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (service) DO UPDATE SET received = ?2, state = ?3, body = ?4, version = ?5, observed = ?6 WHERE reports.observed IS NULL OR ?6 > reports.observed')
+      .bind(snap.service, now, snap.state, JSON.stringify(snap), snap.version, observed),
+    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state, reason) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM reports WHERE service = ?1 AND received = ?2 AND observed = ?5)')
+      .bind(snap.service, now, snap.state, snap.state === 'ok' ? null : reasonText(snap) || null, observed),
   ]);
+  return { stored: (r[0]?.meta?.changes ?? 1) > 0 };
 }
 
 /** Andel av tiden de siste timene der tjenesten meldte «ok», regnet fra loggen. Stille perioder teller som feil.

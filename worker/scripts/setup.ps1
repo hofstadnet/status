@@ -270,12 +270,11 @@ if ($plan.Count -eq 0) {
         $value = switch ($sec.from) { 'value' { $made.value } 'id' { $made.id } 'sha256' { Get-Sha256Hex $made.value } }
         Set-Secret $sec.name $value @($sec.env)
       }
-      # Først når det nye tokenet virker og er lagret, slettes de gamle med samme navn, så det bare finnes ett
-      foreach ($o in $old) {
-        if ($o.id -eq $made.id) { continue }
-        $null = Invoke-Cf 'DELETE' "/accounts/$accountId/tokens/$($o.id)"
-        Write-Host "  Slettet det gamle $($t.name)."
-      }
+      # De gamle med samme navn slettes ikke her: Workeren bruker dem til den er publisert på nytt med det nye, og det
+      # skjer først etter skriptet. Fornyeren (token-rotator) sletter dem etter overlappen ved neste fornying, og bare
+      # når de ikke er brukt etter at det nye kom. Haster det, slett dem i Cloudflare etter at siden er publisert.
+      $kept = @($old | Where-Object { $_.id -ne $made.id }).Count
+      if ($kept) { Write-Host "  Beholdt $kept gammelt $($t.name) til siden er publisert på nytt (fornyeren sletter det senere)." }
       $made = $null; $value = $null
     }
   } finally {
