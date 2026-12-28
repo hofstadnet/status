@@ -179,22 +179,30 @@ tallene på nytt.
 ### API og MCP med token
 
 Det samme som Avansert viser, kan leses med et token, for skript og for KI-assistenter (`src/tokenapi.js`). Bygd som i
-Været, og med samme kolonner i tabellen `api_tokens` som Været og Flylogg, så tokenene kan samles på ett sted senere.
+Været.
 
-- Eieren lager, ser og trekker tilbake tokenene i fanen **API** (`/api/v1/tokens`, bak innloggingen). Tokenet
-  (`stt_…`) vises én gang; bare SHA-256 av det lagres, med navn, utløp (7, 30, 90 eller 365 dager), sist brukt og
-  antall kall i dag. Høyst 10 tokener.
+- Tokenene lages, vises og trekkes tilbake i den felles kontoen, under **Konto › Tokener** (`konto/tokener` på Status sin
+  egen adresse), og begynner med `hn_`. Fanen **API** i Avansert forklarer bare bruken og lenker dit. Status lager ingen
+  tokener selv lenger: de egne tokenene (`stt_…`), `/api/v1/tokens` og ryddingen kl. 03 UTC er tatt bort, og tabellen
+  `api_tokens` lages ikke lenger. En gammel tabell (tom i drift i desember 2026) får stå urørt i D1, fordi Status ikke
+  har noe mønster for å ta bort tabeller. Den kan slettes for hånd (`DROP TABLE api_tokens`) av eieren.
+- Konto sjekker hvert token for Status med `api` eller `mcp` (`ACCOUNT.checkToken`). Siden `status` i Konto styrer
+  bare disse tokenene, ikke Avansert. Tokenet gjelder i tillegg bare når hashen av adressen er eierens (unntaket for
+  eieren, se under). Svarer ikke Konto, gis 503. Dagskvoten telles i `konto_token_calls` med tokenets id hos Konto.
 - REST under `/token/v1/`: `status`, `services`, `errors?service=&action=`, `trace/{feilkode}`, `forecast?extra=`,
   `metrics` og `series?metric=&entity=&from=&to=`. MCP (JSON-RPC over HTTP) på `/mcp`, med verktøyene i `TOOLS`.
-- Adressene står utenfor `/api/`, så Access ikke står foran dem. De godtar bare `Authorization: Bearer hn_…` eller `stt_…`, aldri
+- Adressene står utenfor `/api/`, så Access ikke står foran dem. De godtar bare `Authorization: Bearer hn_…`, aldri
   innloggingen, og kan bare lese.
-- Tokenet virker bare så lenge e-postadressen det ble laget med, står i `OWNER_EMAIL`. Ryddingen kl. 03 UTC sletter
-  tokener 30 dager etter utløp, og tokener til andre enn eieren.
-- Tokener fra den felles kontoen (`hn_…`, lages under Konto) godtas også. Konto sjekker dem for Status med `api` eller
-  `mcp` (`ACCOUNT.checkToken`), og de gjelder bare når hashen av adressen er eierens. Svarer ikke Konto, gis 503.
-  Dagskvoten telles i `konto_token_calls` med tokenets id hos Konto.
 - Grenser: 60 kall i minuttet per token og 300 fra samme adresse (bindingene `API_LIMIT` og `IP_LIMIT`), og 2000 i
   døgnet per token. Loggene får aldri tokenet, e-postadressen eller innhold fra forespørselen.
+
+### Unntaket for eieren
+
+Tilgang avgjøres ellers bare i Konto, men Avansert er bare for eieren (`OWNER_EMAIL`, `userFor` i `src/access.js`) og
+spør ikke Konto. Avansert viser driften av alle sidene (jobber, feil, kostnad, det som utløper), så ingen nivåer eller
+rettigheter i Konto åpner den, og en feil i Konto kan ikke åpne den for andre. Innloggede som ikke er eieren, får bare
+det den åpne oversikten viser (`viewerFor`, `src/produkt.js`). Nøklene til Access hentes med 5 s tidsavbrudd og huskes
+i en time, og en JWT med ukjent nøkkel gir høyst én ny henting i minuttet.
 
 ### Konto
 

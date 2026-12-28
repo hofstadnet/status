@@ -26,26 +26,26 @@ const req = (path, { method = 'GET', token, body, origin } = {}) => new Request(
   headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body != null ? { 'Content-Type': 'application/json' } : {}), ...(origin ? { Origin: origin } : {}) },
 });
 
-test('eieren lager et token, det virker mot API-et og MCP, og kan trekkes tilbake', async () => {
-  const { tokenAdmin, tokenRoutes, PREFIX, TOOLS } = await import('../../src/tokenapi.js');
-  const env = { STATUS_DB: await memoryD1(), OWNER_EMAIL: OWNER, SERVICES: 'flights,wx' };
-  const user = { email: OWNER, owner: true };
-  // Uten samme opprinnelse kan ikke et token lages
-  assert.equal((await tokenAdmin(req('/api/v1/tokens', { method: 'POST', body: { name: 'x' } }), env, user, '/api/v1/tokens')).status, 403);
-  const made = await (await tokenAdmin(req('/api/v1/tokens', { method: 'POST', body: { name: 'Claude', days: 30 }, origin: site }), env, user, '/api/v1/tokens')).json();
-  assert.ok(made.token.startsWith(PREFIX));
-  const list = await (await tokenAdmin(req('/api/v1/tokens'), env, user, '/api/v1/tokens')).json();
-  assert.equal(list.tokens.length, 1);
-  assert.ok(!JSON.stringify(list).includes(made.token), 'tokenet vises bare én gang');
+// Konto sier ja til HN for eieren
+const HN = 'hn_' + 's'.repeat(43);
+async function kontoEnv(extra = {}) {
+  const { sha256 } = await import('../../src/tokenapi.js');
+  const calls = [];
+  const ok = { allowed: true, token: 'konto-tok-1', email_hash: await sha256(OWNER), rights: ['api', 'mcp'], deny: [] };
+  return { calls, env: { STATUS_DB: await memoryD1(), OWNER_EMAIL: OWNER, SERVICES: 'flights,wx', ...extra,
+    ACCOUNT: { checkToken: async (t, s, kind) => { calls.push([t, s, kind]); return t === HN ? ok : { allowed: false }; } } } };
+}
 
+test('tokenet fra Konto virker mot API-et og MCP, og bare for lesing', async () => {
+  const { tokenRoutes, TOOLS } = await import('../../src/tokenapi.js');
+  const { env } = await kontoEnv();
   assert.equal((await tokenRoutes(req('/token/v1/services'), env)).status, 401);
-  assert.equal((await tokenRoutes(req('/token/v1/services', { token: PREFIX + 'x'.repeat(43) }), env)).status, 401);
-  const s = await tokenRoutes(req('/token/v1/services', { token: made.token }), env);
+  const s = await tokenRoutes(req('/token/v1/services', { token: HN }), env);
   assert.equal(s.status, 200);
   assert.deepEqual((await s.json()).services.map((x) => x.service), ['flights', 'wx']);
-  assert.equal((await tokenRoutes(req('/token/v1/services', { method: 'POST', token: made.token, body: {} }), env)).status, 405);
+  assert.equal((await tokenRoutes(req('/token/v1/services', { method: 'POST', token: HN, body: {} }), env)).status, 405);
 
-  const rpc = async (msg) => (await tokenRoutes(req('/mcp', { method: 'POST', token: made.token, body: msg }), env)).json();
+  const rpc = async (msg) => (await tokenRoutes(req('/mcp', { method: 'POST', token: HN, body: msg }), env)).json();
   const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.equal(init.result.serverInfo.name, 'hofstadnet-status');
   const tools = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
@@ -55,33 +55,36 @@ test('eieren lager et token, det virker mot API-et og MCP, og kan trekkes tilbak
   assert.equal(ls.result.structuredContent.services.length, 2);
   const bad = await rpc({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_service', arguments: { service: 'annen' } } });
   assert.equal(bad.result.isError, true);
+  // Tokenet slutter å virke når den det tilhører, ikke lenger er eieren
+  assert.equal((await tokenRoutes(req('/token/v1/services', { token: HN }), { ...env, OWNER_EMAIL: 'ny@example.invalid' })).status, 401);
+});
 
-  // Tokenet slutter å virke når den som lagde det, ikke lenger er eieren
-  assert.equal((await tokenRoutes(req('/token/v1/services', { token: made.token }), { ...env, OWNER_EMAIL: 'ny@example.invalid' })).status, 401);
-  // Trekkes tilbake
-  const del = await tokenAdmin(req(`/api/v1/tokens/${made.id}`, { method: 'DELETE', origin: site }), env, user, `/api/v1/tokens/${made.id}`);
-  assert.equal(del.status, 200);
-  assert.equal((await tokenRoutes(req('/token/v1/services', { token: made.token }), env)).status, 401);
+test('Status lager ikke egne tokener: stt_ godtas ikke, og /api/v1/tokens finnes ikke', async () => {
+  const { tokenRoutes } = await import('../../src/tokenapi.js');
+  const { default: worker } = await import('../../src/index.js');
+  const { env, calls } = await kontoEnv();
+  const old = await tokenRoutes(req('/token/v1/services', { token: 'stt_' + 'x'.repeat(43) }), env);
+  assert.equal(old.status, 401);
+  assert.match((await old.json()).error, /hn_/);
+  assert.equal(calls.length, 0, 'sendes ikke til Konto');
+  const dev = { ...env, DEV_USER: OWNER };
+  const local = (path, init) => new Request(`http://localhost${path}`, init);
+  assert.equal((await worker.fetch(local('/api/v1/tokens'), dev)).status, 404);
+  const post = local('/api/v1/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: '{"name":"x"}' });
+  assert.equal((await worker.fetch(post, dev)).status, 405);
+  // Ingen ny tabell for egne tokener
+  const { ensureSchema } = await import('../../src/store.js');
+  await ensureSchema(env.STATUS_DB);
+  assert.ok(await env.STATUS_DB.prepare("SELECT name FROM sqlite_master WHERE name = 'konto_token_calls'").first());
+  assert.equal(await env.STATUS_DB.prepare("SELECT name FROM sqlite_master WHERE name = 'api_tokens'").first(), null);
 });
 
 test('dagskvoten stopper et token', async () => {
-  const { createToken, checkToken, DAILY } = await import('../../src/tokenapi.js');
-  const env = { STATUS_DB: await memoryD1(), OWNER_EMAIL: OWNER };
-  const t = await createToken(env.STATUS_DB, OWNER, { days: 7 });
-  const r = req('/token/v1/services', { token: t.token });
+  const { checkToken, DAILY } = await import('../../src/tokenapi.js');
+  const { env } = await kontoEnv();
+  const r = req('/token/v1/services', { token: HN });
   assert.deepEqual(await checkToken(r, env, DAILY), { ok: true });
   assert.equal((await checkToken(r, env, 1)).status, 429);
-});
-
-test('ryddingen tar utløpte tokener og tokener til andre enn eieren, men ingenting uten OWNER_EMAIL', async () => {
-  const { createToken, cleanTokens } = await import('../../src/tokenapi.js');
-  const db = await memoryD1();
-  const now = Date.now();
-  await createToken(db, OWNER, { days: 7 }, now - 60 * 864e5);
-  await createToken(db, 'annen@example.invalid', { days: 365 }, now);
-  await createToken(db, OWNER, { days: 365 }, now);
-  assert.deepEqual(await cleanTokens({ STATUS_DB: db }, now), { expired: 1, no_access: 0 });
-  assert.deepEqual(await cleanTokens({ STATUS_DB: db, OWNER_EMAIL: OWNER }, now), { expired: 0, no_access: 1 });
 });
 
 test('tokener fra Konto: Konto avgjør, bare for eieren, og nede gir 503', async () => {

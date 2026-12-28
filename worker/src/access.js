@@ -3,19 +3,34 @@
 // Access står bare foran /api/ (infra/main.tf). Den åpne oversikten og de statiske filene er åpne og har ingen
 // interne tall. Workeren stoler ikke bare på at Access står foran: hver forespørsel til API-et må ha en gyldig JWT i
 // hodet Cf-Access-Jwt-Assertion, med riktig utsteder, mottaker (aud) og utløp.
-// Bare eieren (OWNER_EMAIL, en hemmelighet) slipper inn. Skal andre inn senere, styres det fra den samme tilgangslisten
-// som Flylogg og wx, ikke fra en egen liste her.
+//
+// Unntaket for eieren: Avansert (alt bak /api/ unntatt det som er åpent for innloggede, src/produkt.js) er bare for
+// eieren (OWNER_EMAIL, en hemmelighet). Ellers avgjøres tilgang bare i Konto (hofstadnet/account), men Avansert viser
+// driften av alle sidene, så Konto spørres ikke her, og ingen nivåer eller rettigheter i Konto åpner den. Siden «status»
+// i Konto styrer bare tokenene (hn_…) til API-et og MCP for Status (src/tokenapi.js), og de gjelder også bare for eieren.
+//
+// Nøklene til Access hentes med tidsavbrudd (CERT_TIMEOUT_MS) og huskes i en time. En JWT med ukjent nøkkel (kid) gir
+// høyst én ny henting i minuttet (CERT_RETRY_MS), så påfunne nøkler ikke gir et kall til Access for hver forespørsel.
 
 const CERT_TTL_MS = 60 * 60 * 1000;
-let certCache = { at: 0, team: '', keys: new Map() };
+export const CERT_TIMEOUT_MS = 5000;
+export const CERT_RETRY_MS = 60 * 1000;
+// at: når nøklene sist ble hentet. tried: når de sist ble forsøkt hentet, også uten hell.
+let certCache = { at: 0, tried: 0, team: '', keys: new Map() };
+/** Bare for testene. */
+export const clearCertCache = () => { certCache = { at: 0, tried: 0, team: '', keys: new Map() }; };
 
 const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const decodeJson = (s) => JSON.parse(new TextDecoder().decode(b64url(s)));
 
 async function keysFor(team, kid, fetcher) {
   const now = Date.now();
-  if (certCache.team !== team || now - certCache.at > CERT_TTL_MS || (kid && !certCache.keys.has(kid))) {
-    const r = await fetcher(`https://${team}/cdn-cgi/access/certs`);
+  const fresh = certCache.team === team && now - certCache.at <= CERT_TTL_MS;
+  // Ukjent nøkkel med ferske nøkler: hent igjen bare når det er gått et minutt siden forrige forsøk
+  if (fresh && (!kid || certCache.keys.has(kid) || now - certCache.tried < CERT_RETRY_MS)) return certCache.keys;
+  certCache.tried = now;
+  try {
+    const r = await fetcher(`https://${team}/cdn-cgi/access/certs`, { signal: AbortSignal.timeout(CERT_TIMEOUT_MS) });
     if (!r.ok) throw new Error('Fikk ikke hentet nøklene til Access');
     const { keys } = await r.json();
     const map = new Map();
@@ -23,7 +38,11 @@ async function keysFor(team, kid, fetcher) {
       if (jwk.kty !== 'RSA') continue;
       map.set(jwk.kid, await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
     }
-    certCache = { at: now, team, keys: map };
+    certCache = { at: now, tried: now, team, keys: map };
+  } catch (e) {
+    // Har vi ferske nøkler, gjelder de fortsatt (den ukjente nøkkelen avvises). Ellers kan ingen JWT sjekkes.
+    if (fresh) return certCache.keys;
+    throw e;
   }
   return certCache.keys;
 }
@@ -66,7 +85,7 @@ export async function viewerFor(req, env, fetcher = fetch) {
   return { email, owner: list(env.OWNER_EMAIL).includes(email) };
 }
 
-/** Gir { email, owner: true } for eieren, ellers null. */
+/** Gir { email, owner: true } for eieren, ellers null. Unntaket for eieren: Avansert spør ikke Konto (over). */
 export async function userFor(req, env, fetcher = fetch) {
   const v = await viewerFor(req, env, fetcher);
   return v?.owner ? v : null;
