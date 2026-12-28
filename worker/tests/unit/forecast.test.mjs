@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { theilSen, flowModel, stockModel, amountAt, forecast, appendHist, D1_DB_LIMIT } from '../../src/forecast.js';
+import { theilSen, flowModel, stockModel, amountAt, forecast, appendHist, backfills, D1_DB_LIMIT } from '../../src/forecast.js';
 
 const DAY = 864e5;
 const now = Date.parse('2026-12-26T12:00:00Z');
@@ -69,4 +69,34 @@ test('historikken over databasene får én rad per dag og holdes kort', () => {
   for (let i = 0; i < 5; i++) h = appendHist(h, { d1: { a: { bytes: i } } }, now + i * DAY, 3);
   assert.deepEqual(Object.keys(h).length, 3);
   assert.equal(h[dayOf(now + 4 * DAY)].a, 4);
+});
+
+test('hentinger som blir ferdige: skrivingen faller og lagringen flater ut etter at de er ferdige', () => {
+  // 3 mill. skrevne rader per dag, der 2 mill. er henting bakover som er ferdig om 10 dager (1000 enheter igjen, 100 per dag)
+  const usage = { at: now, workers: {}, r2: {}, r2ops: null,
+    d1: { wx: { read: {}, written: days(30, () => 3e6), bytes: 2e9 } } };
+  const hist = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [dayOf(now - (20 - i) * DAY), { wx: 1.8e9 + i * 1e7 }]));
+  const reports = [{ service: 'wx', report: { detail: { backfill: [{ id: 'history', label: 'Historikk', done: 3000, total: 4000, per_day: 100, rows_per_unit: 20000, bytes_per_unit: 50000, store: 'd1' }] } } }];
+  const b = backfills(reports, now);
+  assert.equal(b[0].days, 10);
+  assert.equal(b[0].eta, dayOf(now + 10 * DAY));
+  assert.equal(b[0].rows_per_day, 2e6);
+  const f = forecast(usage, { reports, hist, now });
+  const plain = forecast(usage, { hist, now });
+  // Etter hentingen er skrivingen 1 mill. per dag i stedet for 3 mill.
+  assert.ok(f.horizons[0].amounts.d1_rows_written < plain.horizons[0].amounts.d1_rows_written / 2);
+  assert.ok(f.horizons[0].total < plain.horizons[0].total);
+  // Lagringen: fast vekst 1e7 − 5e6 per dag fra hentingen, pluss det hentingen legger til (50 MB) til den er ferdig
+  const d0 = f.data.curve[0].bytes, d1 = f.data.curve[1].bytes, d2 = f.data.curve[2].bytes;
+  assert.ok(d1 - d0 > d2 - d1, 'veksten blir mindre når hentingen er ferdig');
+  assert.equal(f.backfills[0].label, 'Historikk');
+  assert.equal(f.steady.wx.rows_per_day, 1e6);
+  assert.ok(f.data.history.length === 0);
+});
+
+test('en henting uten fart (per_day) endrer ikke prognosen', () => {
+  const usage = { at: now, workers: {}, r2: {}, d1: { wx: { read: {}, written: days(30, () => 1e6), bytes: 1e9 } } };
+  const reports = [{ service: 'wx', report: { detail: { backfill: [{ id: 'x', done: 1, total: 10, per_day: null, rows_per_unit: 5 }] } } }];
+  assert.equal(forecast(usage, { reports, now }).horizons[1].total, forecast(usage, { now }).horizons[1].total);
+  assert.equal(forecast(usage, { reports, now }).backfills[0].eta, null);
 });
