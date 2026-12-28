@@ -410,9 +410,9 @@ td.svc-name { font-weight: 600; white-space: nowrap; }
 }
 /* Foldede bokser: pilen står inni boksen med luft rundt, og overskriften på linje med innholdet */
 details.fold { border: 1px solid var(--line, var(--rule)); border-radius: 12px; padding: 0 16px; margin: 10px 0; background: var(--surface); }
-details.fold > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 13px 0; font-weight: 600; list-style: none; }
+details.fold > summary { display: flex; align-items: flex-start; line-height: 1.4; gap: 10px; cursor: pointer; padding: 13px 0; font-weight: 600; list-style: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 3px 0 1px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; opacity: .7; }
+details.fold > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: .5em 3px 0 1px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; opacity: .7; }
 details.fold[open] > summary::before { transform: rotate(45deg); }
 details.fold > summary:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; border-radius: 6px; }
 details.fold[open] > summary { border-bottom: 1px solid var(--line, var(--rule)); margin-bottom: 12px; }
