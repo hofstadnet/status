@@ -133,7 +133,7 @@ tallene på nytt.
   passeres. Budsjettet står i `BUDGET_USD` i `wrangler.jsonc`, og når anslaget passerer det, varsler fanen og loggen
   (`hofstadnet.cost.budget`). Tallene kommer fra samme henting som Metning, pluss CPU-tid og loggmengde
   (Workers Observability), uten nye skrivinger.
-- **Bruk mot grensene** (fanen Bruk og kostnad): bruken per tjeneste mot grensen, med tall og prosent. Hos Cloudflare er
+- **Bruk mot grensene** (fanen Bruk og kostnad): bruken per tjeneste mot grensen, med tall, prosent og kostnaden i kroner ved månedsslutt («Med i planen» eller det som kommer i tillegg). Lagring i R2 summerer siste kjente tall per bøtte (høyst 7 dager gammelt), fordi Cloudflare ikke melder hver bøtte hver dag. Hos Cloudflare er
   det det Workers Paid har med (kall og CPU-tid i Workere, skrevne og leste rader i D1, lagring i D1 og R2,
   R2-operasjoner, logger inn og lagret) og plassene i Access (50 gratis), brukt hittil i måneden og anslag ved
   månedsslutt (snittet siste 7 dager). Linja øverst sier hva som er nærmest grensen. Plassene i Access telles bare når

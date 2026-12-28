@@ -496,14 +496,28 @@ function forecastText(f) {
   return `Med dagens vekst nås grensen om ${wk >= 104 ? 'mer enn to år' : wk >= 8 ? `ca. ${nf(0).format(wk)} uker` : `ca. ${nf(0).format(f.days)} dager`} (${sure}).`;
 }
 
-function usagePanel(u, missing) {
+/** Kostnaden for én grense: «Med i planen» når den er innenfor, ellers det som kommer i tillegg. */
+function costCell(c) {
+  if (!c) return el('span', 'bar-cost none');
+  const v = c.cost_projected || 0;
+  if (!(v > 0)) return el('span', 'bar-cost', 'Med i planen');
+  return el('span', 'bar-cost over', NOK && v * NOK.rate < 1 ? 'under 1 kr' : `+${usd(v)}`);
+}
+
+function usagePanel(u, missing, cost) {
+  if (cost?.nok) NOK = cost.nok;
+  // Kostnaden per grense ved månedsslutt: 0 kr når det er innenfor planen, ellers det som kommer i tillegg
+  const costFor = (id) => cost?.items?.find((x) => x.id === id) || null;
   const box = el('div', 'usage');
   if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
   if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
   const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : it.unit === 'ms' ? `${countText(v)} ms` : countText(v));
   const shareOf = (it) => (it.projected ?? it.used) / it.limit;
   const top = [...u.items].sort((a, b) => shareOf(b) - shareOf(a))[0];
-  if (top) box.append(el('p', 'lead-line', `Nærmest grensen: ${top.label.charAt(0).toLowerCase() + top.label.slice(1)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? 'ved månedsslutt' : 'nå'}.`));
+  // Svaret og søylene står i et kort, som kostnaden over; tabellene under er foldet sammen
+  const card = el('article', 'card hn-card usage-card');
+  box.append(card);
+  if (top) card.append(el('p', 'lead-line', `Nærmest grensen: ${top.label.charAt(0).toLowerCase() + top.label.slice(1)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? 'ved månedsslutt' : 'nå'}.`));
   // Søylene: én linje per grense, med anslaget ved månedsslutt (eller det som ligger lagret nå) mot det planen har med
   const bars = el('ul', 'bars');
   for (const it of [...u.items].sort((a, b) => shareOf(b) - shareOf(a))) {
@@ -511,11 +525,11 @@ function usagePanel(u, missing) {
     const track = el('span', 'bar-track');
     track.append(meter(it.used / it.limit, it.projected == null ? null : it.projected / it.limit));
     li.append(el('span', 'bar-label', it.label), track, el('span', 'bar-pct', pct(shareOf(it) * 100, 0)),
-      el('span', 'bar-num', `${fmt(it, it.projected ?? it.used)} av ${fmt(it, it.limit)}`));
+      el('span', 'bar-num', `${fmt(it, it.projected ?? it.used)} av ${fmt(it, it.limit)}`), costCell(costFor(it.id)));
     bars.append(li);
   }
-  box.append(bars);
-  box.append(el('p', 'quiet', `Anslag ved månedsslutt for det som telles per måned, og det som ligger lagret nå for lagring. Hentet ${when(u.at)}.`));
+  card.append(bars);
+  card.append(el('p', 'quiet', `Mengden er anslaget ved månedsslutt for det som telles per måned, og det som ligger lagret nå for lagring. Kostnaden er det som kommer i tillegg til planen for den mengden. Hentet ${when(u.at)}.`));
   let last = null;
   const all = [];
   const rows = u.items.map((it) => {
@@ -1340,7 +1354,7 @@ async function showAdvanced() {
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));
     dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);
     $('#events').replaceChildren(eventLog(live, s.transitions || []));
-    $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing));
+    $('#usage').replaceChildren(usagePanel(s.usage, s.usage_missing, s.cost));
     const [costBox, costMore] = [].concat(costPanel(s.cost, s.usage_missing));
     $('#cost').replaceChildren(costBox);
     $('#cost-more').replaceChildren(...(costMore ? [costMore] : []));
