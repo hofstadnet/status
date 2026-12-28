@@ -42,7 +42,7 @@ function badge(level, small = false, text) {
 }
 
 function fig(label, value) {
-  const d = el('div');
+  const d = el('div', 'hn-glow');
   d.append(el('dt', null, label), el('dd', null, value));
   return d;
 }
