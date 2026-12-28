@@ -1,4 +1,4 @@
-// Laget av scripts/arkitektur.mjs fra koden i repoene. Ikke endre for hånd: kjør skriptet på nytt.
+// Reserve laget av scripts/arkitektur.mjs fra koden i repoene. Ikke endre for hånd: kjør skriptet på nytt.
 export default {
  "version": 1,
  "workers": [

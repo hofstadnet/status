@@ -24,6 +24,7 @@ import { costs } from './cost.js';
 import { appendHist, histDue, updatePace } from './forecast.js';
 import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
 import { architecture } from './arkitektur.js';
+import { fetchArchitecture } from './arkitektur-fetch.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema, reports } from './store.js';
 import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
 
@@ -97,7 +98,11 @@ async function handleApi(req, env, trace) {
   if (m) return answer(() => traceData(env, m[1]), trace, 'hofstadnet.trace.lookup');
   if (path === '/api/v1/rotation') return json(await rotationData(env.STATUS_DB));
   // Arkitekturen og datamodellen, laget av koden i repoene (src/arkitektur.js)
-  if (path === '/api/v1/architecture') return json(architecture());
+  if (path === '/api/v1/architecture') {
+    const kv = await getKv(env.STATUS_DB, 'arkitektur');
+    if (kv?.value?.data) return json(architecture(kv.value.data, { from: 'github', at: new Date(kv.at).toISOString(), commits: kv.value.commits }));
+    return json(architecture());
+  }
   if (path === '/api/v1/services') return answer(() => servicesData(env), trace, 'hofstadnet.services.read');
   // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
   if (path === '/api/v1/errors') return answer(() => errorsData(env, url.searchParams), trace, 'hofstadnet.errors.lookup');
@@ -178,6 +183,17 @@ export default {
         } catch (e) { logError('hofstadnet.usage.fetch', e, { withMessage: true }); }
         // Lista over det som utløper hentes fra operations bare første gang (src/expiry.js)
         try { await seedExpiry(env.STATUS_DB); } catch (e) { logError('hofstadnet.expiry.seed', e); }
+      }
+      // Arkitekturen fra koden i repoene: hver natt kl. 02 UTC, og hver time til den finnes første gang
+      if (minute < 5) {
+        try {
+          const old = await getKv(env.STATUS_DB, 'arkitektur');
+          if (!old || hour === 2) {
+            const a = await fetchArchitecture();
+            await putKv(env.STATUS_DB, 'arkitektur', a);
+            log('hofstadnet.architecture.fetch', { 'hofstadnet.architecture.workers': a.data.workers.length });
+          }
+        } catch (e) { logError('hofstadnet.architecture.fetch', e); }
       }
       if (hour === 3 && minute < 5) {
         await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB);

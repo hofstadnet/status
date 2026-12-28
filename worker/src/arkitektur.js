@@ -1,7 +1,7 @@
 // Arkitekturen og datamodellen for hele HofstadNET, til Avansert › Arkitektur (/api/v1/architecture, bare eieren).
 //
-// Det som kan leses av koden, kommer fra src/arkitektur-data.js (laget av scripts/arkitektur.mjs): Workers, bindinger,
-// databaser, bøtter, cron, tabeller og kopien utenfor Cloudflare. Her står bare det koden ikke sier selv: et kort navn
+// Det som kan leses av koden, hentes fra GitHub hver natt (src/arkitektur-fetch.js, lest av src/arkitektur-scan.js):
+// Workers, bindinger, databaser, bøtter, cron, tabeller og kopien utenfor Cloudflare. Reserven er src/arkitektur-data.js. Her står bare det koden ikke sier selv: et kort navn
 // og en forklaring per tjeneste, hvor boksene står i tegningene, og hvilke tabeller som er de viktigste tingene i
 // datamodellen. Testen (tests/unit/arkitektur.test.mjs) stopper tabeller og kolonner herfra som ikke finnes i koden,
 // og Workers i koden som mangler her.
@@ -71,7 +71,7 @@ const HARVEST_STEPS = [
 
 const DISPLAY = (name) => NODES[name]?.title || name;
 
-function edgesFromCode(workers) {
+function edgesFromCode(workers, offsite) {
   const call = [], status = [], copy = [];
   for (const w of workers) {
     for (const s of w.services) {
@@ -81,7 +81,7 @@ function edgesFromCode(workers) {
     }
     for (const h of w.http) if (h.to.split('/')[0] === 'status.hofstad.net') status.push({ from: w.name, to: 'hofstadnet-status', label: 'rapport (HTTPS)' });
   }
-  for (const o of generated.offsite) {
+  for (const o of offsite) {
     const w = workers.find((x) => x.repo === o.name && x.r2.some((b) => b.name === o.bucket));
     if (w) copy.push({ from: w.name, to: 'github', label: o.bucket });
   }
@@ -173,9 +173,10 @@ const cronText = (c) => {
   return c;
 };
 
-export function architecture(data = generated) {
+// meta: { at, commits, from } fra hentingen hver natt (src/arkitektur-fetch.js), eller reserven i repoet
+export function architecture(data = generated, meta = { from: 'reserve' }) {
   const workers = data.workers;
-  const edges = edgesFromCode(workers);
+  const edges = edgesFromCode(workers, data.offsite || []);
   const nodes = Object.entries(NODES).map(([id, n]) => {
     const w = workers.find((x) => x.name === id);
     const badges = w ? [
@@ -202,5 +203,10 @@ export function architecture(data = generated) {
     { id: 'kopi', title: 'Sikkerhetskopi', note: 'Tjenestene tar kopi av D1 til egen bøtte i R2. Operations henter den hver natt, krypterer og legger den hos en annen leverandør.', edges: edges.copy },
   ];
   const entities = ENTITIES.map((e) => ({ ...e, svcTitle: DISPLAY(e.svc) }));
-  return { nodes, flows, services, jobs, entities, links: LINKS, groups: GROUPS, titles: Object.fromEntries(GROUPS.wide.flat().map((k) => [k, DISPLAY(k)])) };
+  // Det koden har fått som tegningen ikke kjenner, eller som er borte fra koden: vises øverst, så teksten her rettes
+  const missing = [
+    ...workers.filter((w) => !NODES[w.name] || !SERVICES[w.name]).map((w) => `Ny Worker uten tekst: ${w.name}`),
+    ...ENTITIES.filter((e) => e.table && !workers.find((w) => w.name === e.svc)?.tables[e.table]).map((e) => `Tabellen ${e.table} (${e.title}) finnes ikke lenger`),
+  ];
+  return { meta, missing, nodes, flows, services, jobs, entities, links: LINKS, groups: GROUPS, titles: Object.fromEntries(GROUPS.wide.flat().map((k) => [k, DISPLAY(k)])) };
 }
