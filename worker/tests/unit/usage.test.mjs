@@ -80,6 +80,25 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
   assert.deepEqual(Object.keys(u.workers), ['w-a']);
   assert.equal(u.r2ops.a['2026-12-25'], 3);
   assert.equal(u.r2ops.b['2026-12-25'], 4);
+  assert.equal(u.stale, undefined, 'alt svarte');
+
+  // Lista over databasene svarer 503 (T27): tallene for D1 fra forrige måling beholdes og merkes, ikke en tom del
+  const down = async (url, opt) => (url.includes('/d1/database') || url.includes('/observability/') ? new Response('nede', { status: 503 }) : fetcher(url, opt));
+  const v = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now: now + 36e5, fetcher: down, prev: u });
+  assert.deepEqual(v.d1, u.d1);
+  assert.deepEqual(v.logs, u.logs);
+  assert.deepEqual(v.stale, { d1: now, logs: now });
+  // Neste gang den også feiler, er tallene fortsatt fra første måling
+  const w = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now: now + 72e5, fetcher: down, prev: v });
+  assert.deepEqual(w.stale, { d1: now, logs: now });
+  // Uten forrige måling er D1 ukjent, ikke null
+  const x = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher: down });
+  assert.deepEqual(x.stale, { d1: null });
+  assert.equal(x.logs, null);
+  // En vellykket, tom liste er null i forbruk, og ikke usikker
+  const empty = async (url, opt) => (url.includes('/d1/database') ? new Response(JSON.stringify({ result: [] })) : fetcher(url, opt));
+  const y = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher: empty });
+  assert.deepEqual([y.d1, y.stale], [{}, undefined]);
 });
 
 test('fetchUsage spør om høyst 31 dager, som Analytics tillater', async () => {

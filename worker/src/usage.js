@@ -63,8 +63,9 @@ const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accou
 }}}`;
 
 /** Henter bruken de siste 30 dagene, gruppert per dag (Analytics gir høyst 32 dager per spørring). Kaster når Cloudflare
- * ikke svarer. */
-export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}) {
+ * ikke svarer. Svarer ikke lista over databasene eller loggene, beholdes tallene fra forrige måling (`prev`) for den
+ * delen, og `stale` sier fra når de er fra (null: aldri hentet), så en tom del aldri ser ut som null i forbruk. */
+export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev = null } = {}) {
   const token = env.CF_ANALYTICS_TOKEN, account = env.CF_ACCOUNT_ID;
   if (!token || !account) return null;
   const from = dayOf(now - 30 * DAY), to = dayOf(now);
@@ -78,11 +79,16 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch } = {}
   ]);
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
   const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
+  const listOk = Array.isArray(list?.result);
+  const stale = {};
+  if (!listOk) { out.d1 = prev?.d1 ? structuredClone(prev.d1) : {}; stale.d1 = prev?.stale?.d1 ?? prev?.at ?? null; }
+  if (!obs && prev?.logs) { out.logs = structuredClone(prev.logs); stale.logs = prev?.stale?.logs ?? prev?.at ?? null; }
+  if (Object.keys(stale).length) out.stale = stale;
   for (const d of list?.result || []) {
     const name = clean(d.name);
     if (name) out.d1[name] = { bytes: num(d.file_size), written: {}, read: {} };
   }
-  for (const x of a.d1 || []) {
+  for (const x of listOk ? a.d1 || [] : []) {
     const name = dbName.get(x.dimensions.databaseId);
     if (!name) continue; // slettede databaser
     const db = (out.d1[name] ??= { bytes: null, written: {}, read: {} });

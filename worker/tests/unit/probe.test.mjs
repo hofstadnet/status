@@ -78,6 +78,12 @@ test('omdirigering til en annen vert er problem, innen samme vert i orden', asyn
   assert.deepEqual([away.ok, away.warn], [true, true]);
   const same = await probeOne(t, { fetcher: async () => new Response(null, { status: 301, headers: { Location: '/en/' } }) });
   assert.deepEqual([same.ok, same.warn], [true, false]);
+  // Forsiden til Flylogg sender videre til den samlede siden: i orden, men ikke videre til innloggingen
+  const fl = { slug: 'flylogg', url: 'https://flights.hofstad.net/', moved: ['app.hofstad.net'] };
+  const moved = await probeOne(fl, { fetcher: async () => new Response(null, { status: 302, headers: { Location: 'https://app.hofstad.net/flylogg/' } }) });
+  assert.deepEqual([moved.ok, moved.warn], [true, false]);
+  const login = await probeOne(fl, { fetcher: async () => new Response(null, { status: 302, headers: { Location: 'https://login.example.test/' } }) });
+  assert.deepEqual([login.ok, login.warn], [true, true]);
 });
 
 test('måned og år vises ikke før det finnes et døgn med målinger', () => {

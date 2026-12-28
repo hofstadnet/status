@@ -28,12 +28,13 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
                                          D1 «hofstadnet-status»  ──►  /status.json (åpen) og /api/v1/services (Access)
 ```
 
-- **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og de åpne adressene (9 stk.)
+- **Få kall:** nettleserne spør bare Workeren. Workeren spør GitHub hvert 10. minutt og de åpne adressene (10 stk.)
   hvert 5. minutt. Sidene sender driftsrapporten selv. `/status.json` mellomlagres i 30 sekunder.
 - **Egen sjekk:** GitHub kjører Upptime bare med timers mellomrom, så Workeren sjekker de samme adressene selv. En
   adresse er nede først etter to feil på rad (svar over 399 eller ingen svar på 10 sekunder). Svarer den, men
   melder feil i innholdet (helsesjekken til Flylogg med `"ok":false`) eller sender videre til en annen vert (for
-  eksempel en innlogging), er den «problem». Oppetid for 30 dager og år vises først etter et døgn med målinger. Tallene
+  eksempel en innlogging), er den «problem». Forsidene til Flylogg og Været sender videre til den samlede siden, og det
+  er i orden (`moved` i `src/probe.js`). Den samlede siden (app.hofstad.net) har egen gruppe, «Samlet side». Oppetid for 30 dager og år vises først etter et døgn med målinger. Tallene
   lagres per time (8 dager) og per døgn (400 dager) i D1. Upptime-tallene vises i tipset på hver adresse. Har den
   egne sjekken stoppet i 15 minutter, brukes tallene fra Upptime og siden sier fra. Sidene er Workers på egne domener
   eller Pages i samme sone, og kan hentes med `fetch` herfra (det kan ikke Workers på ruter).
@@ -142,6 +143,8 @@ tallene på nytt.
   anslag. Hentes én gang i timen fra GraphQL Analytics og D1-listen med lesetokenet `CF_ANALYTICS_TOKEN` (tokenet
   `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
   Grensene står i `src/usage.js` (`PLAN`, `manual`) med datoen de ble hentet. Bare tall og navn på egne databaser, Workere og bøtter.
+  Svarer ikke D1-listen eller loggene, beholdes tallene fra forrige måling for den delen, med tidspunktet i `stale`, og
+  Kostnad viser at anslaget er usikkert (`budget.uncertain`). En tom del regnes aldri som null i forbruk.
 - **Det som utløper** (fanen Avhengigheter): tokens, domenet og `security.txt`, med dager igjen, hvor de brukes og
   hvordan de fornyes. Lista ligger i tabellen `expiry` i databasen (`src/expiry.js`), ikke i et åpent repo, og bare
   eieren ser og endrer den. Første gang hentes den én gang fra `expiry.json` i hofstadnet/operations

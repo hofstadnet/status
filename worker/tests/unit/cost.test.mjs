@@ -45,6 +45,11 @@ test('uten bruk er kostnaden planen alene, og budsjettet er ikke passert', () =>
   assert.equal(c.budget.over, false);
   assert.equal(c.logs_missing, true);
   assert.equal(costs(null), null);
+  // Tall fra en eldre måling gjør budsjettet usikkert (F24), og en hel måling gjør det ikke
+  const full = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: {} };
+  assert.equal(costs(full, { now }).budget.uncertain, false);
+  const old = costs({ ...full, stale: { d1: now - 864e5 } }, { now });
+  assert.deepEqual([old.budget.uncertain, old.stale], [true, { d1: now - 864e5 }]);
   assert.equal(amounts({}, now).d1_rows_read.used, 0);
 });
 

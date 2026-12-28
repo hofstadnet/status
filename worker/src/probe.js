@@ -28,10 +28,12 @@ export const TARGETS = [
   { slug: 'rss', name: 'RSS', url: 'https://hofstad.net/rss.xml' },
   { slug: 'hofstad-net-engelsk', name: 'hofstad.net (engelsk)', url: 'https://hofstad.net/en/' },
   { slug: 'rss-engelsk', name: 'RSS (engelsk)', url: 'https://hofstad.net/en/rss.xml' },
-  { slug: 'flylogg', name: 'Flylogg', url: 'https://flights.hofstad.net/' },
+  // Forsidene til Flylogg og Været sender videre til den samlede siden (APP_REDIRECT i flights og wx). Det er i orden
+  // (moved), mens en omdirigering til en annen vert, som innloggingen, fortsatt er «problem»
+  { slug: 'flylogg', name: 'Flylogg', url: 'https://flights.hofstad.net/', moved: ['app.hofstad.net'] },
   // «ok» i svaret er false når en fast jobb eller feilraten ikke er i orden. Det gir «problem», ikke «nede»
   { slug: 'flylogg-api', name: 'Flylogg (API)', url: 'https://flights.hofstad.net/api/v1/health', expect: '"ok":true' },
-  { slug: 'vaeret', name: 'Været', url: 'https://wx.hofstad.net/' },
+  { slug: 'vaeret', name: 'Været', url: 'https://wx.hofstad.net/', moved: ['app.hofstad.net'] },
   { slug: 'samlet-side', name: 'Samlet side', url: 'https://app.hofstad.net/' },
 ];
 
@@ -51,8 +53,10 @@ export async function probeOne(t, { fetcher = fetch, now = () => Date.now() } = 
     const ok = r.status >= 200 && r.status < 400;
     let warn = false;
     if (r.status >= 300 && r.status < 400) {
-      // Videre til en annen vert (for eksempel innloggingen) er «problem»; innen samme vert er i orden
-      warn = hostOf(r.headers.get('Location') || '', t.url) !== hostOf(t.url);
+      // Videre til en annen vert (for eksempel innloggingen) er «problem»; innen samme vert, eller til en vert i
+      // `moved` (den samlede siden), er i orden
+      const to = hostOf(r.headers.get('Location') || '', t.url);
+      warn = to !== hostOf(t.url) && !(t.moved || []).includes(to);
       await r.body?.cancel?.();
     } else if (ok && t.expect) warn = !(await r.text()).includes(t.expect);
     else await r.body?.cancel?.();
