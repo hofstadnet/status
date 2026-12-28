@@ -79,7 +79,7 @@ function edgesFromCode(workers) {
       if (s.service === 'hofstadnet-status' && s.entrypoint === 'StatusIngest') status.push({ ...e, label: 'rapport' });
       else call.push(e);
     }
-    for (const h of w.http) if (h.to.startsWith('status.hofstad.net')) status.push({ from: w.name, to: 'hofstadnet-status', label: 'rapport (HTTPS)' });
+    for (const h of w.http) if (h.to.split('/')[0] === 'status.hofstad.net') status.push({ from: w.name, to: 'hofstadnet-status', label: 'rapport (HTTPS)' });
   }
   for (const o of generated.offsite) {
     const w = workers.find((x) => x.repo === o.name && x.r2.some((b) => b.name === o.bucket));
