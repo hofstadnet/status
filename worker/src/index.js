@@ -23,6 +23,7 @@ import { fetchUsage } from './usage.js';
 import { costs } from './cost.js';
 import { appendHist, histDue, updatePace } from './forecast.js';
 import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from './expiry.js';
+import { architecture } from './arkitektur.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema, reports } from './store.js';
 import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
 
@@ -95,6 +96,8 @@ async function handleApi(req, env, trace) {
   const m = /^\/api\/v1\/trace\/([0-9a-f]{8,32})$/.exec(path);
   if (m) return answer(() => traceData(env, m[1]), trace, 'hofstadnet.trace.lookup');
   if (path === '/api/v1/rotation') return json(await rotationData(env.STATUS_DB));
+  // Arkitekturen og datamodellen, laget av koden i repoene (src/arkitektur.js)
+  if (path === '/api/v1/architecture') return json(architecture());
   if (path === '/api/v1/services') return answer(() => servicesData(env), trace, 'hofstadnet.services.read');
   // Detaljene om en feil i Logg (src/errors.js): ?service=wx&action=api.v1/stations eller job.<id>
   if (path === '/api/v1/errors') return answer(() => errorsData(env, url.searchParams), trace, 'hofstadnet.errors.lookup');

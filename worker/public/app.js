@@ -1,4 +1,5 @@
 import { traceparent, errorCode } from './trace.js';
+import { showArchitecture } from './arkitektur.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -1337,6 +1338,12 @@ function serviceCard(s) {
   return card;
 }
 
+// Arkitekturen hentes først når fanen åpnes, og endres ikke mens siden står oppe
+function arch() {
+  showArchitecture($('#arch'), (u) => getJson(u)).catch(() => { $('#arch').textContent = 'Fikk ikke hentet arkitekturen.'; });
+}
+$('#arch')?.addEventListener('ark-redraw', arch);
+
 async function showAdvanced() {
   try {
     const s = await getJson('api/v1/services', { redirect: 'manual' });
@@ -1367,6 +1374,7 @@ async function showAdvanced() {
     $('#adv-parts').hidden = false;
     $('#adv-tabs').hidden = false;
     showTab();
+    if (tab() === 'arkitektur') arch();
     $('#adv-updated').textContent = `Hentet ${when(s.generated)}. Bare for eieren.`;
   } catch (e) {
     // Uten innlogging svarer Access med en omdirigering (status 0 her) eller 403. Er man innlogget på en annen side på
@@ -1395,7 +1403,7 @@ function view() { return location.hash.startsWith('#/avansert') ? 'advanced' : '
 
 // Underfanene i Avansert har egne adresser (#/avansert/jobber og så videre), så de kan lenkes til og bokmerkes
 // Metning og Kostnad er én fane (Bruk og kostnad). Gamle lenker til #/avansert/metning går dit.
-const TABS = ['oversikt', 'jobber', 'malinger', 'kostnad', 'avhengigheter', 'logg', 'api'];
+const TABS = ['oversikt', 'jobber', 'malinger', 'kostnad', 'avhengigheter', 'logg', 'api', 'arkitektur'];
 function tab() { let t = (location.hash.split('?')[0].split('/')[2]) || 'oversikt'; if (t === 'metning') t = 'kostnad'; return TABS.includes(t) ? t : 'oversikt'; }
 function showTab() {
   const t = tab();
@@ -1436,6 +1444,7 @@ window.addEventListener('hashchange', () => {
     showTab();
     // En lenke til et punkt (?punkt=<id>) åpner det uten å hente alt på nytt
     if (tab() === 'avhengigheter' && punktId() && lastExpiry && !$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(lastExpiry));
+    if (tab() === 'arkitektur') arch();
     return;
   }
   lastView = v;
