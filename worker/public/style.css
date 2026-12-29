@@ -138,16 +138,16 @@ td.num, th.num { text-align: right; }
 .table-wrap { overflow-x: auto; }
 
 /* Innloggingen til den avanserte delen (som forsiden i wx) */
-/* Kortet er hn-login i fellespakken. Det i :where() er reserve. */
+/* Kortet er hn-login i fellespakken, med hn-sso og hn-login-note, likt på alle delene. Det i :where() er reserve. */
 :where(.login-card) { background: var(--surface); color: var(--text); padding: 28px; border-radius: 22px; display: grid; gap: 12px; border: 1px solid var(--rule); box-shadow: var(--shadow-hi); }
 .login-card { max-width: 460px; margin: 12px auto; }
-.login-card h2 { font: 700 20px/1.2 var(--display); text-transform: none; letter-spacing: -.01em; color: var(--ink); margin: 0 0 4px; }
-.login-card p { margin: 0; }
-.login-card .fine { font-size: 14px; color: var(--soft); }
-.login-card .alert { padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--ink); font-size: 14px; }
-.sso { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--rule); background: var(--surface); border-radius: 12px; font-weight: 600; color: var(--ink); text-decoration: none; }
-.sso:hover { border-color: var(--marine); }
-.sso svg { width: 20px; height: 20px; flex: none; }
+:where(.login-card) h2 { font: 700 20px/1.2 var(--display); text-transform: none; letter-spacing: -.01em; color: var(--ink); margin: 0 0 4px; }
+:where(.login-card) p { margin: 0; }
+:where(.login-card) .fine { font-size: 14px; color: var(--soft); }
+:where(.login-card) .alert { padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--ink); font-size: 14px; }
+:where(.sso) { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--rule); background: var(--surface); border-radius: 12px; font-weight: 600; color: var(--ink); text-decoration: none; }
+:where(.sso):hover { border-color: var(--marine); }
+:where(.sso) svg { width: 20px; height: 20px; flex: none; }
 
 footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: var(--soft); font-size: 13.5px; }
 
