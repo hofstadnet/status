@@ -36,7 +36,7 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
 - **Egen sjekk:** GitHub kjører Upptime bare med timers mellomrom, så Workeren sjekker de samme adressene selv. En
   adresse er nede først etter to feil på rad (svar over 399 eller ingen svar på 10 sekunder). Svarer den, men
   melder feil i innholdet (helsesjekken til Flylogg med `"ok":false`) eller sender videre til en annen vert (for
-  eksempel en innlogging), er den «problem». Forsidene til Flylogg og Været sender videre til den samlede siden, og det
+  eksempel en innlogging), vises den som «Svarer, melder feil», ikke som nede. Forsidene til Flylogg og Været sender videre til den samlede siden, og det
   er i orden (`moved` i `src/probe.js`). Den samlede siden (app.hofstad.net) har egen gruppe, «Samlet side». Oppetid for 30 dager og år vises først etter et døgn med målinger. Tallene
   lagres per time (8 dager) og per døgn (400 dager) i D1. Upptime-tallene vises i tipset på hver adresse. Har den
   egne sjekken stoppet i 15 minutter, brukes tallene fra Upptime og siden sier fra. Sidene er Workers på egne domener

@@ -39,7 +39,9 @@ const LEVEL = {
   silent: ['…', 'Stille'], unknown: ['?', 'Ukjent'],
   failed: ['✕', 'Feilet'], late: ['!', 'Forsinket'], never: ['–', 'Aldri kjørt'], running: ['…', 'Kjører'], burning: ['!', 'For mange feil'],
 };
-const REACH = { up: 'Oppe', degraded: 'Problem', down: 'Nede' };
+// En adresse som svarer, men der tjenesten selv melder feil (en jobb eller feilraten), er ikke nede. «Problem» alene ble
+// lest som at siden var nede.
+const REACH = { up: 'Oppe', degraded: 'Svarer, melder feil', down: 'Nede' };
 function badge(level, small = false, text) {
   const [sym, word] = LEVEL[level] || LEVEL.unknown;
   return el('span', `lvl lvl-${LEVEL[level] ? level : 'unknown'}${small ? ' small' : ''}`, `${sym} ${text || word}`);
