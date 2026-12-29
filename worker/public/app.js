@@ -165,6 +165,12 @@ async function showOverview() {
 
 const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været', airspace: 'Luftrom', account: 'Konto' };
 const svcName = (id) => SERVICE_NAME[id] || id;
+// Det bare delen selv har, og som ikke sendes hit: hver kilde i Været, revisjonsloggen og klubbdataene i Flylogg.
+// Sidene finnes bare for eieren på delens egen adresse (beslutning 0002 i app), så Avansert er den ene inngangen.
+const PART_DETAIL = {
+  flights: ['https://flights.hofstad.net/?egen#/status', 'Mer i Flylogg: klubbdataene, revisjonsloggen og «Mål nå»'],
+  wx: ['https://wx.hofstad.net/status', 'Mer i Været: hver kilde og innsamlingen'],
+};
 
 // ---- Grafer (SVG bygd med createElementNS, ingen HTML fra tekst) ----
 
@@ -1335,6 +1341,8 @@ function serviceCard(s) {
   if (r.backup) rows.push([{ text: 'Sikkerhetskopi' }, { node: badge(r.backup.state || 'unknown', true, `${(LEVEL[r.backup.state] || LEVEL.unknown)[1]}${r.backup.age_h != null ? `, ${nf(0).format(r.backup.age_h)} t gammel` : ''}`) }]);
   if (r.size) rows.push([{ text: 'Database' }, { text: `${r.size.db_bytes == null ? '–' : nf(1).format(r.size.db_bytes / 1e6)} MB, ${r.size.rows == null ? '–' : nf(0).format(r.size.rows)} rader` }]);
   if (rows.length) card.append(table([['Annet'], ['']], rows));
+  const more = PART_DETAIL[s.service];
+  if (more) { const p = el('p', 'quiet'); const a = link(more[0], `${more[1]} ↗`); a.target = '_blank'; a.rel = 'noopener'; p.append(a); card.append(p); }
   return card;
 }
 

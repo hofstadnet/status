@@ -111,7 +111,9 @@ Avansert har underfaner med egne adresser, som alltid står under toppfeltet: Ov
 (`#/avansert/jobber`), Målinger (`#/avansert/malinger`), Bruk og kostnad, Avhengigheter og Logg. Bytte av fane henter ikke
 tallene på nytt.
 
-- **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste.
+- **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste. Avansert er den ene
+  inngangen til driften (også fra Admin i Konto). Kortene for Flylogg og Været lenker til det bare delen har og ikke
+  sender hit (`PART_DETAIL` i `public/app.js`): hver kilde i Været, klubbdataene og revisjonsloggen i Flylogg.
 - **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først.
 - **Dashbordet (Målinger):** velg måletall, serie og tidsrom (døgn, uke, måned, 90 dager). Valget står i adressen
   (`#/avansert/malinger?m=…&e=…&r=7d`). Katalogen kommer fra `/api/v1/metrics` og punktene fra `/api/v1/series`
