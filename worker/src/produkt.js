@@ -28,6 +28,7 @@ const ADVANCED = [
   { id: 'avhengigheter', label: 'Avhengigheter', href: '#/avansert/avhengigheter', icon: 'stjerne', group: 'Avansert' },
   { id: 'logg', label: 'Logg', href: '#/avansert/logg', icon: 'logg', group: 'Avansert' },
   { id: 'api', label: 'API', href: '#/avansert/api', icon: 'innstillinger', group: 'Avansert' },
+  { id: 'arkitektur', label: 'Arkitektur', href: '#/avansert/arkitektur', icon: 'kart', group: 'Avansert' },
 ];
 const OVERVIEW = { id: 'oversikt', label: 'Oversikt', href: '#/', icon: 'status', group: 'Drift' };
 
@@ -37,7 +38,7 @@ const HIDDEN_NAMES = { airspace: 'Luftrom', account: 'Konto' };
 const TONE = { up: 'ok', degraded: 'warn', down: 'bad', unknown: 'calm' };
 const LEVEL_TEXT = { up: 'I orden', degraded: 'Problem', down: 'Nede', unknown: 'Ukjent' };
 
-/** Menyen. Høyst 8 punkter, ingen pluss-knapp. */
+/** Menyen. Høyst 12 punkter (fellespakken tar 14), ingen pluss-knapp. */
 export function menu(viewer) {
   return { v: 1, items: viewer?.owner ? [OVERVIEW, ...ADVANCED] : [OVERVIEW] };
 }
