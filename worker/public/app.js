@@ -1024,6 +1024,21 @@ function rotationPanel(x) {
   return w;
 }
 
+// De planlagte jobbene i GitHub Actions (src/schedules.js): siste vellykkede kjøring og siste resultat
+const JOB_LEVEL = { ok: ['up', 'I orden'], stale: ['down', 'Stille'], failed: ['down', 'Feilet'], unknown: ['unknown', 'Ikke hentet'] };
+function schedulesPanel(x) {
+  const w = el('div');
+  if (!x?.jobs?.length) { w.append(el('p', 'quiet', 'Ingen jobber å vise.')); return w; }
+  w.append(table([['Jobb'], ['Siste vellykkede'], ['Siste kjøring'], ['Grense', 'num'], ['Status']], x.jobs.map((j) => {
+    const [lvl, txt] = JOB_LEVEL[j.level] || JOB_LEVEL.unknown;
+    const a = el('a', null, j.name); a.href = j.url; a.rel = 'noopener';
+    return [{ node: a }, { text: j.last_ok ? when(j.last_ok) : '–' }, { text: j.last ? `${when(j.last.at)}${j.last.result === 'success' ? '' : ` (${j.last.result})`}` : '–' },
+      { text: `${nf(0).format(j.max_hours)} t`, cls: 'num' }, { node: badge(lvl, true, txt) }];
+  })));
+  w.append(el('p', 'quiet', `GitHub hopper av og til over planlagte kjøringer. Hentes hver time${x.at ? `, sist ${when(x.at)}` : ''}. Du får én e-post om dagen når en jobb ikke har lykkes innenfor grensen, eller siste kjøring feilet.`));
+  return w;
+}
+
 // ---- Slå opp en feilkode fra en av sidene ----
 
 // Forklaring på vanlig norsk av det første treffet: hva som skjedde, i hvilken tjeneste og del, og hva som kan gjøres
@@ -1369,6 +1384,7 @@ async function showAdvanced() {
     lastExpiry = s.expiry;
     if (!$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(s.expiry));
     $('#rotation').replaceChildren(rotationPanel(s.rotation));
+    $('#schedules').replaceChildren(schedulesPanel(s.schedules));
     if (!$('#trace').childElementCount) $('#trace').replaceChildren(tracePanel());
     if (!$('#tokens').childElementCount) $('#tokens').replaceChildren(tokenPanel());
     $('#adv-parts').hidden = false;

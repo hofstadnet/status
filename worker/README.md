@@ -183,6 +183,14 @@ tallene på nytt.
   - E-post: med en gang når en kjøring feiler (høyst én om dagen), og kl. 07 UTC hvis det ikke har kommet noen rapport
     på 48 timer, eller siste kjøring feilet. Uten rapport noen gang regnes de 48 timene fra første sjekk etter at
     nøkkelen er satt.
+- **Planlagte jobber i GitHub** (under Avhengigheter, `src/schedules.js`): kopien utenfor Cloudflare (`offsite.yml`),
+  kontrollen av sertifikatene, samspillet og ukekontrollen av innstillingene i hofstadnet/operations. GitHub hopper av
+  og til over planlagte kjøringer uten å si fra (28.–29.12.2026 gikk ingen kopi), og en jobb som ikke går, kan ikke
+  varsle selv.
+  - Én gang i timen hentes de 30 siste kjøringene per jobb fra GitHubs åpne API (uten token). Bare planlagte og manuelle
+    kjøringer teller. Lagres i `app_kv` `schedules`: bare tider og resultat.
+  - Panelet viser siste vellykkede kjøring, siste resultat og grensen per jobb (`JOBS` i `src/schedules.js`).
+  - E-post kl. 07 UTC, høyst én om dagen, når en jobb ikke har lykkes innenfor grensen eller siste kjøring feilet.
 
 ### API og MCP med token
 
