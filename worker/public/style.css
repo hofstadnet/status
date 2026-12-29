@@ -474,3 +474,21 @@ details.fold > :last-child { margin-bottom: 16px; }
   .ark-dl { grid-template-columns: 1fr; gap: 0; }
   .ark-dl dt { margin-top: 6px; }
 }
+
+/* Avansert › Jobber: hver jobb foldes ut på stedet med hvorfor, forslag og feilene fra loggene */
+tr.job-row { cursor: pointer; }
+tr.job-row:hover td, tr.job-row.open td { background: var(--surface); }
+tr.job-row.open td { border-bottom-color: transparent; }
+.job-toggle { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--link); font-weight: 600; white-space: nowrap; }
+.job-toggle::before { content: ''; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; opacity: .7; }
+.job-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.job-toggle:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; border-radius: 6px; }
+td.job-err { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
+.job-more { position: sticky; left: 10px; max-width: min(78ch, calc(100vw - 48px)); white-space: normal; }
+.job-more p { margin: 6px 0; line-height: 1.5; }
+.job-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; font-size: 14px; }
+.job-facts dt { color: var(--soft); }
+.job-facts dd { margin: 0; }
+.job-hint { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 8px 0; }
+.job-logs .table-wrap { max-width: 100%; }

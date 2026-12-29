@@ -117,7 +117,12 @@ tallene på nytt.
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste. Avansert er den ene
   inngangen til driften (også fra Admin i Konto). Kortene for Flylogg og Været lenker til det bare delen har og ikke
   sender hit (`PART_DETAIL` i `public/app.js`): hver kilde i Været, klubbdataene og revisjonsloggen i Flylogg.
-- **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først.
+- **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først. Trykk på en jobb, så
+  foldes den ut på stedet (ingen ny side): hvorfor den står som den gjør, alle tidene, faste forslag til hva som kan være
+  feil ut fra kjente feiltyper (tidsavbrudd, grense nådd, nøkkel avvist, kilden nede, database, uventet format, stoppet
+  uten å melde) og feilene fra loggene for jobben (`/api/v1/errors?action=job.<id>`). Forslagene står i
+  `public/jobwhy.js`, uten språkmodell: en ukjent feil sier at årsaken er ukjent. Feilteksten fra rapporten renses i
+  `cleanText` (`src/contract.js`) for adresser, IP-er, nøkler og tokens.
 - **Dashbordet (Målinger):** velg måletall, serie og tidsrom (døgn, uke, måned, 90 dager). Valget står i adressen
   (`#/avansert/malinger?m=…&e=…&r=7d`). Katalogen kommer fra `/api/v1/metrics` og punktene fra `/api/v1/series`
   (`src/series.js`), adskilt fra visningen. Hvert tallfelt i en `*_days`-liste i `detail` blir et måletall av seg selv,
