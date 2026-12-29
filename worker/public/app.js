@@ -1367,11 +1367,26 @@ function arch() {
 }
 $('#arch')?.addEventListener('ark-redraw', arch);
 
+// Avansert er bare for innloggede. Uten hintet fra de andre sidene (utløpt, eller ingen annen side åpnet i nettleseren)
+// går siden likevel én gang per fane til /api/login: har man en økt hos Google, er man inne uten et trykk, og ellers
+// kommer innloggingen fra Access, som knappen ville gitt. Etter ett forsøk vises kortet med knappen, så det blir aldri
+// en løkke. Ikke etter et nei (ingen tilgang) eller uten nett.
+const ADV_TRIED = 'hn_avansert_forsokt';
+function advLoginOnce() {
+  try {
+    if (navigator.onLine === false || localStorage.getItem('hn_ingen_tilgang') || sessionStorage.getItem(ADV_TRIED)) return false;
+    sessionStorage.setItem(ADV_TRIED, '1');
+  } catch { return false; }
+  location.assign('api/login');
+  return true;
+}
+
 async function showAdvanced() {
   try {
     const s = await getJson('api/v1/services', { redirect: 'manual' });
     // Felles innlogging (sso.js): de andre sidene på domenet kan nå logge inn uten et trykk
     window.HnSso?.signedIn();
+    try { sessionStorage.removeItem(ADV_TRIED); } catch { /* privat modus */ }
     $('#login').hidden = true;
     $('#account-links').hidden = false;
     // Tjenester som aldri har meldt (som en ny tjeneste før første rapport), vises bare som en linje
@@ -1405,7 +1420,11 @@ async function showAdvanced() {
     // domenet, går siden én gang til /api/login i stedet (sso.js). Uten tilgang prøver den ikke igjen.
     const denied = new URLSearchParams(location.search).has('ingen-tilgang');
     if (denied) window.HnSso?.denied();
-    else if ((e.status === 0 || e.status === 401) && window.HnSso?.tryAuto()) return;
+    else if (e.status === 0 || e.status === 401) {
+      const hinted = window.HnSso?.has();
+      if (window.HnSso?.tryAuto()) return;
+      if (!hinted && advLoginOnce()) return;
+    }
     $('#services').replaceChildren();
     $('#adv-parts').hidden = true;
     $('#adv-tabs').hidden = true;

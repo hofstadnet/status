@@ -10,7 +10,10 @@ Den nye statussiden for hofstad.net, Flylogg og Været, som en Cloudflare Worker
   sikkerhetskopi og størrelse, fra rapportene wx og flights sender.
 - **Felles innlogging:** er man innlogget på Flylogg eller værsiden, logger «Avansert» inn selv med én tur innom
   `/api/login` (hintet `hn_innlogget` fra `public/sso.js`, beslutning 0028 i Flylogg). Hintet gir aldri tilgang, ett
-  forsøk per fane, og «Logg ut» fjerner det. Samme fil og test ligger i flights og wx.
+  forsøk per fane, og «Logg ut» fjerner det. Samme fil og test ligger i flights og wx. Uten hintet (utløpt, eller
+  ingen annen side åpnet i nettleseren) går `#/avansert` likevel én gang per fane til `/api/login`
+  (`advLoginOnce` i `public/app.js`), så en levende økt hos Google gir Avansert uten et trykk. Etter forsøket står
+  kortet med «Logg inn med Google».
 - **Lys eller mørk:** mørk er standard. Bryteren lagrer også `hn_visning` på hele domenet, så Flylogg, Været og
   hofstad.net viser det samme, og et valg der går foran det lokale (`public/theme.js`, beslutning 0014 i hofstadnet-web).
 
