@@ -1,5 +1,6 @@
 // Meny, kort og søk til den samlede siden, sjekket mot kontrakten i hofstadnet/app (docs/produkt.md).
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { produkt, menu, cards, search, driftCard, expiryCard } from '../../src/produkt.js';
 
@@ -66,6 +67,10 @@ test('menyen: Oversikt for alle, fanene i Avansert bare for eieren', () => {
   checkMenu(menu(user)); checkMenu(menu(owner));
   assert.deepEqual(menu(user).items.map((i) => i.id), ['oversikt']);
   assert.ok(menu(owner).items.some((i) => i.id === 'logg'));
+  // Hver fane i Avansert (public/index.html) står i menyen til eieren, så ingen bare nås fra faneraden
+  const tabs = [...readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8').matchAll(/<a href="(#\/avansert[^"]*)" data-tab=/g)].map((m) => m[1]);
+  assert.ok(tabs.length >= 8);
+  assert.deepEqual(menu(owner).items.filter((i) => i.group === 'Avansert').map((i) => i.href), tabs);
 });
 
 test('svarene følger kontrakten og mellomlagres privat i 60 s', async () => {
