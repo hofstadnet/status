@@ -103,10 +103,14 @@ const ACTION = /^[a-z][a-z0-9._/-]{0,40}$/;
 const JOB_ID = /^[a-z][a-z0-9-]{0,30}$/;
 const time = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? new Date(t).toISOString() : null; };
 const list = (v, max, fn) => (Array.isArray(v) ? v.slice(0, max).filter(isObj).map(fn).filter(Boolean) : []);
-/** Feiltekst uten adresser, høyst 120 tegn. */
+/** Feiltekst uten adresser, IP-er, nøkler eller tokens, høyst 120 tegn. Vises i Avansert › Jobber. */
 export function cleanText(v) {
   if (typeof v !== 'string' || !v) return null;
   return v.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[adresse]').replace(/\b[\w.-]+\.(?:no|com|net|org|se|fi|invalid|io|dev|app)\b\S*/gi, '[adresse]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '[adresse]')
+    // Nøkler og tokens: verdien etter key=/token= o.l., Bearer-verdier og lange tilfeldige strenger (hex, base64)
+    .replace(/\b(api[_-]?key|key|token|secret|password|passord|auth|signature|sig)\s*[=:]\s*\S+/gi, '$1=[skjult]')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [skjult]').replace(/[A-Za-z0-9+/_-]{24,}={0,2}/g, (m) => (/\d/.test(m) ? '[skjult]' : m))
     .replace(/[\u0000-\u001f]/g, ' ').slice(0, 120);
 }
 

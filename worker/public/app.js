@@ -1,5 +1,6 @@
 import { traceparent, errorCode } from './trace.js';
 import { showArchitecture } from './arkitektur.js';
+import { jobWhy, jobHints, everyText } from './jobwhy.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -458,14 +459,85 @@ function jobRows(services) {
   }
   return rows.sort((a, b) => (JOB_ORDER[a.state] ?? 9) - (JOB_ORDER[b.state] ?? 9) || svcName(a.service).localeCompare(svcName(b.service)) || a.id.localeCompare(b.id));
 }
+// Hver jobb kan foldes ut på stedet: hvorfor den står som den gjør, alle tidene og feilene i loggene for jobben.
+// Hvilke som er åpne, og det som er hentet fra loggene, huskes, fordi fanen tegnes på nytt hvert minutt.
+const openJobs = new Set();
+const jobLogs = new Map();
+const JOB_LOG_TTL = 5 * 60e3;
+function jobFacts(j) {
+  const rows = [['Sist kjørt', when(j.last_at)], ['Sist i orden', when(j.ok_at)], ['Neste', j.next_at ? when(j.next_at) : everyText(j.every_h) || '–'],
+    ['Tid', j.ms == null ? '–' : j.ms >= 1000 ? `${nf(1).format(j.ms / 1000)} s` : msText(j.ms)], ['Antall', j.n == null ? '–' : nf(0).format(j.n)]];
+  const dl = el('dl', 'job-facts');
+  for (const [k, v] of rows) dl.append(el('dt', null, k), el('dd', null, v));
+  return dl;
+}
+async function loadJobLogs(j, box, onTypes) {
+  const key = `${j.service}/${j.id}`, hit = jobLogs.get(key);
+  if (hit && Date.now() - hit.at < JOB_LOG_TTL) { try { box.replaceChildren(...hit.nodes()); } catch { box.replaceChildren(el('p', 'quiet', 'Fikk ikke vist loggene.')); } onTypes(hit.types); return; }
+  box.replaceChildren(el('p', 'quiet', 'Søker i loggene …'));
+  try {
+    const d = await getJson(`api/v1/errors?service=${encodeURIComponent(j.service)}&action=${encodeURIComponent(`job.${j.id}`)}`);
+    jobLogs.set(key, { at: Date.now(), types: d.logs?.types || [], nodes: () => errorDetailView(d, j.service, `job.${j.id}`, { inline: true }) });
+  } catch (e) {
+    jobLogs.set(key, { at: Date.now() - JOB_LOG_TTL + 30e3, types: [], nodes: () => [el('p', 'quiet', `Fikk ikke hentet loggene.${codeText(e)}`)] });
+  }
+  if (!box.isConnected) return;
+  try { box.replaceChildren(...jobLogs.get(key).nodes()); } catch { box.replaceChildren(el('p', 'quiet', 'Fikk ikke vist loggene.')); }
+  onTypes(jobLogs.get(key).types);
+}
+function jobMore(j) {
+  const div = el('div', 'job-more');
+  const why = jobWhy(j);
+  div.append(el('h3', 'sub', 'Hvorfor'), ...why.map((t) => el('p', null, t)), jobFacts(j));
+  const copy = [`Tjeneste: ${svcName(j.service)}`, `Jobb: ${j.id}`, `Tilstand: ${LEVEL[j.state]?.[1] || j.state}`, ...why,
+    `Sist kjørt: ${when(j.last_at)}`, `Sist i orden: ${when(j.ok_at)}`, ...jobHints(j).map((x) => `Mulig årsak: ${x.cause} Sjekk: ${x.check}`)].join('\n');
+  const act = el('div', 'row-actions'); act.append(copyButton(copy, `Kopier forklaringen for ${j.id}`)); div.append(act);
+  const hints = el('div', 'job-hints');
+  const showHints = (types) => {
+    const h = jobHints(j, types);
+    hints.replaceChildren(...(h.length ? [el('h3', 'sub', 'Hva kan være feil'), ...h.map((x) => { const p = el('div', 'job-hint'); p.append(el('p', null, x.cause), el('p', 'quiet', `Sjekk: ${x.check}`)); return p; })] : []));
+  };
+  showHints([]);
+  div.insertBefore(hints, act);
+  const logs = el('div', 'job-logs');
+  div.append(el('h3', 'sub', 'Feil i loggene siste 7 dager'), logs);
+  loadJobLogs(j, logs, showHints);
+  return div;
+}
 function jobsTable(services) {
   const rows = jobRows(services);
   if (!rows.length) return el('p', 'quiet', 'Ingen jobber meldt ennå.');
-  const next = (j) => j.next_at ? when(j.next_at) : j.every_h ? `hver ${nf(j.every_h < 1 ? 2 : 0).format(j.every_h)} t` : '–';
-  return table([['Tjeneste'], ['Jobb'], ['Tilstand'], ['Sist kjørt'], ['Sist i orden'], ['Tid', 'num'], ['Antall', 'num'], ['Neste'], ['Feil']],
-    rows.map((j) => [{ text: svcName(j.service) }, { text: j.id }, { node: badge(JOB_STATE[j.state] || 'unknown', true) }, { text: j.last_at ? ago(j.last_at) : '–' },
+  const next = (j) => (j.next_at ? when(j.next_at) : everyText(j.every_h) || '–');
+  const head = [['Tjeneste'], ['Jobb'], ['Tilstand'], ['Sist kjørt'], ['Sist i orden'], ['Tid', 'num'], ['Antall', 'num'], ['Neste'], ['Feil']];
+  const w = table(head, []);
+  const tbody = w.querySelector('tbody');
+  for (const j of rows) {
+    const key = `${j.service}/${j.id}`;
+    const tr = el('tr', `job-row lvl-row-${j.state}`);
+    const btn = el('button', 'job-toggle', j.id);
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', `Vis hvorfor ${j.id} i ${svcName(j.service)} står som ${(LEVEL[j.state]?.[1] || j.state).toLowerCase()}`);
+    const cells = [{ text: svcName(j.service) }, { node: btn }, { node: badge(JOB_STATE[j.state] || 'unknown', true) }, { text: j.last_at ? ago(j.last_at) : '–' },
       { text: j.ok_at ? ago(j.ok_at) : '–' }, { text: j.ms == null ? '–' : j.ms >= 1000 ? `${nf(1).format(j.ms / 1000)} s` : msText(j.ms), cls: 'num' },
-      { text: j.n == null ? '–' : nf(0).format(j.n), cls: 'num' }, { text: next(j) }, { text: j.error || '' }]));
+      { text: j.n == null ? '–' : nf(0).format(j.n), cls: 'num' }, { text: next(j) },
+      { text: j.error || (j.state === 'late' || j.state === 'failed' || j.state === 'never' ? 'Trykk for forklaring' : ''), cls: j.error ? 'job-err' : 'job-err quiet' }];
+    for (const c of cells) { const td = el('td', c.cls); if (c.node) td.append(c.node); else td.textContent = c.text; tr.append(td); }
+    const more = el('tr', 'job-more-row');
+    const td = el('td'); td.colSpan = head.length; more.append(td);
+    const set = (open) => {
+      btn.setAttribute('aria-expanded', String(open));
+      tr.classList.toggle('open', open);
+      more.hidden = !open;
+      if (open) { openJobs.add(key); if (!td.firstChild) td.append(jobMore(j)); } else openJobs.delete(key);
+    };
+    tr.addEventListener('click', (ev) => { if (ev.target.closest('a, button:not(.job-toggle)')) return; set(btn.getAttribute('aria-expanded') !== 'true'); });
+    set(openJobs.has(key));
+    tbody.append(tr, more);
+  }
+  const box = el('div');
+  box.append(w, el('p', 'quiet', 'Trykk på en jobb for å se hvorfor den står som den gjør, og feilene fra loggene. Feiltekstene viser aldri adresser, nøkler eller hvem.'));
+  return box;
 }
 
 // ---- Metning: bruken av kontoen mot det planen har med ----
@@ -1171,14 +1243,14 @@ async function showErrorDetail(service, action) {
     box.replaceChildren(...errorDetailView(d, service, action));
   } catch (e) { box.replaceChildren(el('h2', null, eventText({ action })), el('p', 'quiet', `Fikk ikke hentet detaljene.${codeText(e)}`)); }
 }
-function errorDetailView(d, service, action) {
+function errorDetailView(d, service, action, { inline = false } = {}) {
   const parts = [];
   const head = el('div', 'card-head');
   head.append(el('h2', null, `${svcName(service)}: ${eventText({ action })}`));
   const close = el('button', 'btn small copy', 'Lukk'); close.type = 'button';
   close.addEventListener('click', () => { $('#err-detail').hidden = true; });
   head.append(close);
-  parts.push(head);
+  if (!inline) parts.push(head);
   const L = d.logs || {};
   const rep = d.report || {};
   const summary = [];
@@ -1186,7 +1258,7 @@ function errorDetailView(d, service, action) {
     const a = rep.area;
     summary.push(`Siste 7 dager: ${nf(0).format(a.errors)} av ${nf(0).format(a.requests)} kall feilet (${pct(a.requests ? a.errors / a.requests * 100 : null, 1)}). ${nf(0).format(a.slow)} var trege, snitt ${nf(0).format(a.avg_ms ?? 0)} ms, lengste ${nf(0).format(a.max_ms ?? 0)} ms.`);
   }
-  if (rep.job) summary.push(`Jobben: ${rep.job.state}, sist kjørt ${when(rep.job.last_at)}, sist i orden ${when(rep.job.ok_at)}${rep.job.error ? `. Feil: ${rep.job.error}` : ''}.`);
+  if (rep.job && !inline) summary.push(`Jobben: ${rep.job.state}, sist kjørt ${when(rep.job.last_at)}, sist i orden ${when(rep.job.ok_at)}${rep.job.error ? `. Feil: ${rep.job.error}` : ''}.`);
   if (!L.error) summary.push(L.count ? `I loggene siste 7 dager: ${nf(0).format(L.count)} feil${L.count >= d.log_limit ? ' eller flere' : ''}, første ${when(L.first)}, siste ${when(L.last)}.` : 'Ingen feil i loggene siste 7 dager.');
   else summary.push(L.error);
   const p = el('p', null, summary.join(' '));
@@ -1197,7 +1269,7 @@ function errorDetailView(d, service, action) {
     ...(L.versions?.length ? [`Versjoner: ${L.versions.map((v) => `${v.version} (${v.n}, ${when(v.first)}–${when(v.last)})`).join(', ')}`] : []),
     ...(L.recent?.length ? [`Siste feilkoder: ${L.recent.map((x) => x.code).filter(Boolean).join(', ')}`] : [])].join('\n');
   const cp = el('div', 'row-actions'); cp.append(copyButton(copyText, 'Kopier detaljene')); parts.push(cp);
-  if (!L.error && L.hours) parts.push(hourBars(L.hours));
+  if (!L.error && L.hours?.length) parts.push(hourBars(L.hours));
   if (rep.days?.length) {
     parts.push(el('h3', 'sub', 'Kall og feil per døgn i hele API-et'));
     parts.push(table([['Døgn'], ['Kall', 'num'], ['Feil', 'num'], ['Andel feil', 'num']], rep.days.slice(-10).reverse().map((x) => [{ text: shortDay(x.day) }, { text: nf(0).format(x.requests), cls: 'num' }, { text: nf(0).format(x.errors), cls: 'num' }, { text: pct(x.requests ? x.errors / x.requests * 100 : null, 1), cls: 'num' }])));
