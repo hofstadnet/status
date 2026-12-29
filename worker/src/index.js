@@ -17,6 +17,7 @@ import { isProduktPath, produkt } from './produkt.js';
 import { isKontoPath, konto } from './konto.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
+import { fetchSchedules, checkSchedules } from './schedules.js';
 import { openSummary } from './open.js';
 import { runProbes, trimProbes } from './probe.js';
 import { fetchUsage } from './usage.js';
@@ -184,6 +185,14 @@ export default {
         // Lista over det som utløper hentes fra operations bare første gang (src/expiry.js)
         try { await seedExpiry(env.STATUS_DB); } catch (e) { logError('hofstadnet.expiry.seed', e); }
       }
+      // De planlagte jobbene i GitHub (src/schedules.js): én gang i timen, én skriving
+      if (minute < 5) {
+        try {
+          const s = await fetchSchedules((await getKv(env.STATUS_DB, 'schedules'))?.value);
+          await putKv(env.STATUS_DB, 'schedules', s);
+          log('hofstadnet.schedules.fetch', { 'hofstadnet.schedules.failed': Object.values(s.jobs).filter((j) => j.failed === s.at).length });
+        } catch (e) { logError('hofstadnet.schedules.fetch', e); }
+      }
       // Arkitekturen fra koden i repoene: hver natt kl. 02 UTC, og hver time til den finnes første gang
       if (minute < 5) {
         try {
@@ -205,6 +214,9 @@ export default {
         // Fornyeren av tokenene: varsel hvis den har vært stille i to døgn, eller siste kjøring feilet
         try { const out = await checkRotation(env); log('hofstadnet.rotation.check', { 'hofstadnet.rotation.sent': out.sent ?? 0, 'hofstadnet.rotation.skipped': out.skipped || null }); }
         catch (e) { logError('hofstadnet.rotation.check', e); }
+        // De planlagte jobbene i GitHub: varsel når en ikke har lykkes på sin grense, eller siste kjøring feilet
+        try { const out = await checkSchedules(env); log('hofstadnet.schedules.check', { 'hofstadnet.schedules.sent': out.sent ?? 0, 'hofstadnet.schedules.bad': out.bad ?? 0, 'hofstadnet.schedules.skipped': out.skipped || null }); }
+        catch (e) { logError('hofstadnet.schedules.check', e); }
       }
     })());
   },
