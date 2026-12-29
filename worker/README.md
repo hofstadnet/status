@@ -114,6 +114,12 @@ Avansert har underfaner med egne adresser, som alltid står under toppfeltet: Ov
 (`#/avansert/jobber`), Målinger (`#/avansert/malinger`), Bruk og kostnad, Avhengigheter og Logg. Bytte av fane henter ikke
 tallene på nytt.
 
+Avansert brukes på den samlede siden: åpnes `#/avansert…` på status.hofstad.net, sender nettleseren videre til
+`https://app.hofstad.net/status/` med samme fane og valg (`public/toapp.js`). Den åpne oversikten, `status.json`,
+mottaket, token-API-et, MCP og Konto › Admin blir på status.hofstad.net, så den åpne statussiden virker også når
+app.hofstad.net er nede. Reserven da er `https://status.hofstad.net/?her#/avansert`: `?her` holder Avansert her resten
+av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
+
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste. Avansert er den ene
   inngangen til driften (også fra Admin i Konto). Kortene for Flylogg og Været lenker til det bare delen har og ikke
   sender hit (`PART_DETAIL` i `public/app.js`): hver kilde i Været, klubbdataene og revisjonsloggen i Flylogg.
@@ -243,7 +249,7 @@ Flylogg og Været) og vises bare for innloggede.
 ### Under en sti
 
 Siden kan også stå under en sti på en annen adresse, for eksempel `/status/` på en samlet side, i tillegg til på
-status.hofstad.net. Det er forberedt, men ikke tatt i bruk. Den samlede siden sender da `/status/…` videre hit uten
+status.hofstad.net. Den er i bruk på app.hofstad.net (Avansert sendes dit, se over). Den samlede siden sender da `/status/…` videre hit uten
 stien, så Workeren ser de samme adressene som før. Derfor:
 
 - Egne filer og API-et nås relativt i `public/`: `style.css` og `api/v1/services`, ikke `/style.css`. Alle sidene

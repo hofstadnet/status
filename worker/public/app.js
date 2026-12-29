@@ -2,6 +2,7 @@ import { traceparent, errorCode } from './trace.js';
 import { showArchitecture } from './arkitektur.js';
 import { addFigShare } from './snapshare.js';
 import { jobWhy, jobHints, everyText } from './jobwhy.js';
+import { appTarget } from './toapp.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -1539,6 +1540,12 @@ function showTab() {
 
 async function render() {
   const v = view();
+  // Avansert ligger på den samlede siden. Reserven når den er nede: ?her (toapp.js).
+  if (v === 'advanced') {
+    let to = null;
+    try { to = appTarget(location, sessionStorage); } catch { to = appTarget(location, null); }
+    if (to) { location.replace(to); return; }
+  }
   $('#overview').hidden = v !== 'overview';
   $('#advanced').hidden = v !== 'advanced';
   document.querySelectorAll('.nav a[data-view]').forEach((a) => { if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
