@@ -130,19 +130,20 @@
     "url": "https://flights.hofstad.net/api/v1/health",
     "icon": "https://hofstadnet.github.io/status/favicon.svg",
     "slug": "flylogg-api",
-    "status": "up",
-    "uptime": "98.62%",
-    "uptimeDay": "100.00%",
-    "uptimeWeek": "98.62%",
-    "uptimeMonth": "98.62%",
-    "uptimeYear": "98.62%",
-    "time": 738,
-    "timeDay": 482,
-    "timeWeek": 738,
-    "timeMonth": 738,
-    "timeYear": 738,
+    "status": "down",
+    "uptime": "98.78%",
+    "uptimeDay": "99.99%",
+    "uptimeWeek": "98.78%",
+    "uptimeMonth": "98.78%",
+    "uptimeYear": "98.78%",
+    "time": 722,
+    "timeDay": 546,
+    "timeWeek": 722,
+    "timeMonth": 722,
+    "timeYear": 722,
     "dailyMinutesDown": {
-      "2026-12-26": 89
+      "2026-12-26": 89,
+      "2026-12-29": 0
     }
   },
   {
