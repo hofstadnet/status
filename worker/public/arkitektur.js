@@ -3,6 +3,8 @@
 // lesbare på mobil, og fargene kommer fra variablene i stilarket, så lys og mørk visning følger med.
 
 const NS = 'http://www.w3.org/2000/svg';
+import { addFigShare } from './snapshare.js';
+
 function s(tag, attrs = {}, text) {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, String(v));
@@ -236,6 +238,9 @@ export async function showArchitecture(root, get) {
     el('h2', null, 'Tjenestene'), cards,
     el('h2', null, 'Faste jobber i GitHub Actions'), el('div', 'card hn-card', null, jobs),
   );
+  // Del tegningene som bilde (public/snapshare.js): figuren med forklaringen under
+  addFigShare(fig, `Arkitektur · ${flow.title}`);
+  addFigShare(dm, 'Datamodellen');
   const svc = p.get('tjeneste');
   if (svc) document.getElementById(`ark-${svc}`)?.scrollIntoView({ block: 'start' });
   else if (p.has('ting')) dm.scrollIntoView({ block: 'start' });

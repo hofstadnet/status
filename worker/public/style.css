@@ -492,3 +492,10 @@ tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
 .job-facts dd { margin: 0; }
 .job-hint { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 8px 0; }
 .job-logs .table-wrap { max-width: 100%; }
+
+/* Del som bilde (public/snapshare.js, knappene fra fellespakken i Konto). Knappen står øverst til høyre i figuren og er
+   ikke med i bildet, heller ikke valgene og knappene i figuren. */
+.chart, .ark-fig { position: relative; }
+.snapbtn { float: right; margin: -2px 0 2px 8px; padding: 2px 8px; border: 0; background: none; color: var(--link); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.snap-inline { clear: both; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r); }
+.snapping .chart button, .snapping .ark-fig button, .snapping .chart details { visibility: hidden; }

@@ -1,5 +1,6 @@
 import { traceparent, errorCode } from './trace.js';
 import { showArchitecture } from './arkitektur.js';
+import { addFigShare } from './snapshare.js';
 import { jobWhy, jobHints, everyText } from './jobwhy.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
@@ -227,6 +228,7 @@ function chart(title, points, { kind = 'bar', fmt = (v) => nf(0).format(v), cls 
   g.append(svg('text', { x: L, y: H - 4, class: 'tick' }, points[0].label));
   g.append(svg('text', { x: W - R, y: H - 4, class: 'tick end' }, points.at(-1).label));
   box.append(g);
+  addFigShare(box, title);
   return box;
 }
 
@@ -442,6 +444,7 @@ function multiChart(res, days) {
     [...times].reverse().map((t) => [{ text: res.step === 'hour' ? shortHour(new Date(t).toISOString()) : shortDay(new Date(t).toISOString().slice(0, 10)) },
       ...sorted.map((s) => { const v = at(s, t); return { text: v == null ? '–' : fmt(v), cls: 'num' }; })])));
   fig.append(det);
+  addFigShare(fig, fig.querySelector('figcaption')?.textContent || 'Graf');
   return fig;
 }
 
@@ -797,6 +800,7 @@ function dataChart(f) {
   const key = el('p', 'quiet chart-key');
   key.append(el('span', 'key-measured', 'Heltrukket: målt'), ' · ', el('span', 'key-proj', 'Stiplet og grå: anslag'), ' · Prikkene viser når en henting blir ferdig.');
   fig.append(key);
+  addFigShare(fig, fig.querySelector('figcaption')?.textContent || 'Graf');
   return fig;
 }
 
@@ -849,6 +853,7 @@ function forecastChart(f) {
   g.append(svg('text', { x: x(24), y: H - 5, class: 'tick mid' }, '2 år'));
   g.append(svg('text', { x: W - R, y: H - 5, class: 'tick end' }, '3 år'));
   fig.append(g);
+  addFigShare(fig, fig.querySelector('figcaption')?.textContent || 'Graf');
   return fig;
 }
 
@@ -1308,6 +1313,7 @@ function hourBars(hours) {
   g.append(svg('text', { x: 0, y: H - 4, class: 'tick' }, shortHour(hours[0].at)));
   g.append(svg('text', { x: W, y: H - 4, class: 'tick end' }, shortHour(hours.at(-1).at)));
   fig.append(g);
+  addFigShare(fig, fig.querySelector('figcaption')?.textContent || 'Graf');
   return fig;
 }
 
