@@ -34,6 +34,11 @@ utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagre
 | `status-tofu-state` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `status-deploy` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
+Tokenene fornyes av fornyeren (hofstadnet/token-rotator), med rettighetene i `tokens.json` der. `status-deploy` har
+*Individual Workers Editor* bare for Workeren `hofstadnet-status`, og `status-tofu` har bare D1 Read. Publiseringen oppdaterer ikke adressen (custom domain), som er
+satt opp fra før: ny eller endret adresse gjøres med `npx wrangler deploy` fra PC-en med et token som har Workers
+Scripts Write for kontoen og Workers Routes Write for sonen, og som slettes etterpå.
+
 Tokenene for OpenTofu har Access-appene og -policyene og D1, men ikke innloggingen (IdP). Den deles med de andre
 sidene, og dette repoet peker bare på den med `GOOGLE_IDP_ID`.
 
