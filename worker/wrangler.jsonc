@@ -36,6 +36,11 @@
     // database_id hentes av publiseringen (worker.yml)
     { "binding": "STATUS_DB", "database_name": "hofstadnet-status", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
+  // Sikkerhetskopien (src/backup.js). Bøtta lages av scripts/backup-buckets.mjs i hofstadnet/operations, ikke av
+  // publiseringen. Publiseringen trenger ingen rettigheter på bøtta, bare at den finnes.
+  "r2_buckets": [
+    { "binding": "BACKUP", "bucket_name": "status-backup" }
+  ],
   // Varsel på e-post til eieren om det som snart utløper (src/expiry.js). Sonen har e-postruting hos Cloudflare, så
   // Workeren kan sende til bekreftede mottakere der. Avsenderen ALERT_FROM og STATUS_HOSTNAME settes av publiseringen.
   "send_email": [{ "name": "EMAIL" }],

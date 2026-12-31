@@ -46,7 +46,7 @@ export function sumAt(series, day, maxAge = 7) {
 export const SERVICES = ['Workers', 'D1', 'R2', 'Logger', 'Access', 'Backblaze B2', 'GitHub Actions', 'E-post', 'Fornyeren'];
 
 /** Bøttene som kopieres utenfor Cloudflare (offsite.json i operations). Størrelsen deres er et anslag for kopien. */
-export const OFFSITE_BUCKETS = ['flights-backup', 'wx-backup', 'account-backup'];
+export const OFFSITE_BUCKETS = ['flights-backup', 'wx-backup', 'account-backup', 'knowledge-backup', 'airspace-backup', 'status-backup'];
 export const OFFSITE_FREE = 10e9;
 
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);

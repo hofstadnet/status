@@ -2,7 +2,7 @@
 //
 // - fetch: den åpne oversikten (/status.json og public/) og den innloggede delen under /api/ bak Access.
 // - scheduled: hvert 5. minutt sjekker Workeren de åpne adressene selv (src/probe.js), henter resultatene fra
-//   Upptime hvert 10. minutt (src/upptime.js) og rydder loggene en gang i døgnet.
+//   Upptime hvert 10. minutt (src/upptime.js), rydder loggene og tar sikkerhetskopien (src/backup.js) en gang i døgnet.
 // - StatusIngest: RPC for wx og flights over service binding. De sender en rapport (src/contract.js) med noen
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
@@ -27,6 +27,7 @@ import { saveExpiry, deleteExpiry, seedExpiry, notifyExpiry, importExpiry } from
 import { architecture } from './arkitektur.js';
 import { fetchArchitecture } from './arkitektur-fetch.js';
 import { saveReport, states, trimLog, getKv, putKv, ensureSchema, reports } from './store.js';
+import { runBackup } from './backup.js';
 import { PATH as ROTATION_PATH, handleRotation, checkRotation, rotationData } from './rotation.js';
 
 const json = (data, status = 200, cache = 'no-store') => new Response(JSON.stringify(data), {
@@ -206,6 +207,13 @@ export default {
       }
       if (hour === 3 && minute < 5) {
         await trimLog(env.STATUS_DB); await trimProbes(env.STATUS_DB);
+      }
+      // Sikkerhetskopien (src/backup.js): én gang i døgnet fra kl. 02 UTC, nytt forsøk hver time til den er tatt
+      if (minute < 5) {
+        try {
+          const b = await runBackup(env, event.scheduledTime);
+          if (!b.skipped) log('hofstadnet.backup.run');
+        } catch (e) { logError('hofstadnet.backup.run', e); }
       }
       // Varsel på e-post om det som snart utløper, kl. 07 UTC
       if (hour === 7 && minute < 5) {
