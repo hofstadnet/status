@@ -41,6 +41,8 @@ export async function ensureSchema(db) {
   // Når tjenesten så tilstanden (`at` i rapporten), i tillegg til når rapporten kom (received). En rapport som kommer
   // sent, og som er eldre enn den som er lagret, endrer ingenting (saveReport)
   await addColumn(db, 'reports', 'observed', 'INTEGER');
+  // Det samme i loggen, så oppetiden regnes fra når tilstanden ble sett (okShare)
+  await addColumn(db, 'report_log', 'observed', 'INTEGER');
   // Hvordan hvert punkt i expiry fornyes: lenken dit det lages, kommandoen, jobben etterpå og sjekken (src/expiry.js)
   for (const c of ['renew_url', 'command', 'job_url', 'verify']) await addColumn(db, 'expiry', c, 'TEXT');
   done.add(db);
@@ -55,14 +57,15 @@ export async function saveReport(db, snap, now = Date.now()) {
   const r = await db.batch([
     db.prepare('INSERT INTO reports (service, received, state, body, version, observed) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (service) DO UPDATE SET received = ?2, state = ?3, body = ?4, version = ?5, observed = ?6 WHERE reports.observed IS NULL OR ?6 > reports.observed')
       .bind(snap.service, now, snap.state, JSON.stringify(snap), snap.version, observed),
-    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state, reason) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM reports WHERE service = ?1 AND received = ?2 AND observed = ?5)')
+    db.prepare('INSERT OR REPLACE INTO report_log (service, received, state, reason, observed) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM reports WHERE service = ?1 AND received = ?2 AND observed = ?5)')
       .bind(snap.service, now, snap.state, snap.state === 'ok' ? null : reasonText(snap) || null, observed),
   ]);
   return { stored: (r[0]?.meta?.changes ?? 1) > 0 };
 }
 
 /** Andel av tiden de siste timene der tjenesten meldte «ok», regnet fra loggen. Stille perioder teller som feil.
- * holdMs er hvor lenge en rapport gjelder (silentAfter i contract.js). */
+ * holdMs er hvor lenge en rapport gjelder (silentAfter i contract.js), regnet fra når tilstanden ble sett (observed),
+ * så en rapport som kommer sent, gir like lite fersk tid som den ville gitt om den kom i tide. Uten observed: mottakstiden. */
 export function okShare(rows, from, to, holdMs = 15 * 60 * 1000) {
   if (to <= from) return null;
   let okMs = 0;
@@ -71,7 +74,8 @@ export function okShare(rows, from, to, holdMs = 15 * 60 * 1000) {
     const r = sorted[i];
     const start = Math.max(r.received, from);
     // Hver rapport gjelder til neste, men høyst til den blir stille
-    const end = Math.min(sorted[i + 1]?.received ?? to, r.received + holdMs, to);
+    const seen = Number.isFinite(r.observed) && r.observed > 0 ? Math.min(r.observed, r.received) : r.received;
+    const end = Math.min(sorted[i + 1]?.received ?? to, seen + holdMs, to);
     if (end > start && r.state === 'ok') okMs += end - start;
   }
   return Math.round((okMs / (to - from)) * 1e4) / 1e4;
@@ -104,9 +108,9 @@ export async function transitions(db, services, now = Date.now(), days = 30) {
 
 export async function reports(db, services, now = Date.now()) {
   await ensureSchema(db);
-  const { results } = await db.prepare('SELECT service, received, state, body FROM reports').all();
+  const { results } = await db.prepare('SELECT service, received, state, body, observed FROM reports').all();
   const since = now - 7 * 86400 * 1000;
-  const { results: log } = await db.prepare('SELECT service, received, state FROM report_log WHERE received >= ?1').bind(since - 2 * 3600 * 1000).all();
+  const { results: log } = await db.prepare('SELECT service, received, state, observed FROM report_log WHERE received >= ?1').bind(since - 2 * 3600 * 1000).all();
   return services.map((service) => {
     const r = results.find((x) => x.service === service);
     const mine = log.filter((x) => x.service === service);
@@ -115,9 +119,11 @@ export async function reports(db, services, now = Date.now()) {
     const hold = silentAfter(service);
     return {
       service,
-      shown: shownState(r?.received, r?.state, now, service),
+      shown: shownState(r?.received, r?.state, now, service, r?.observed),
       every_ms: REPORT_EVERY_MS[service] || 5 * 60 * 1000,
       received: r ? new Date(r.received).toISOString() : null,
+      // Hvor lenge rapporten var underveis: fra tjenesten så tilstanden til den kom hit
+      delay_s: r && Number.isFinite(r.observed) ? Math.max(0, Math.round((r.received - r.observed) / 1000)) : null,
       report: body,
       ok_share: { day: okShare(mine, now - 86400 * 1000, now, hold), week: okShare(mine, since, now, hold) },
       reasons: body && body.state !== 'ok' ? reasons(body) : [],
@@ -129,10 +135,10 @@ export async function reports(db, services, now = Date.now()) {
 /** Bare tilstanden per tjeneste, til den åpne delen. */
 export async function states(db, services, now = Date.now()) {
   await ensureSchema(db);
-  const { results } = await db.prepare('SELECT service, received, state FROM reports').all();
+  const { results } = await db.prepare('SELECT service, received, state, observed FROM reports').all();
   return Object.fromEntries(services.map((s) => {
     const r = results.find((x) => x.service === s);
-    return [s, shownState(r?.received, r?.state, now, s)];
+    return [s, shownState(r?.received, r?.state, now, s, r?.observed)];
   }));
 }
 

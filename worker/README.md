@@ -43,7 +43,10 @@ wx, flights ── StatusIngest.report() over service binding, hvert 5. min ─�
   eller Pages i samme sone, og kan hentes med `fetch` herfra (det kan ikke Workers på ruter).
 - **Stillhet er feil:** hver tjeneste har en fast takt hos mottakeren (`REPORT_EVERY_MS` i `src/contract.js`). De som
   melder hvert 5. minutt, er «stille» etter 15 minutter uten rapport. Luftrom melder én gang i timen og er stille etter
-  75 minutter. Samme grense brukes i visningen og i andelen «i orden».
+  75 minutter. Samme grense brukes i visningen og i andelen «i orden». Alderen regnes fra når tjenesten så tilstanden
+  (`at` i rapporten, `observed` i `reports` og `report_log`), ikke fra når rapporten kom: en rapport fra kl. 09:00 som
+  kommer 10:02, er stille med en gang og gir ingen tid «i orden». Mottakstiden brukes til forsinkelsen (`delay_s` i
+  Avansert-svaret). Rader fra før `observed` fantes, bruker mottakstiden.
 - **Ukjent når ingen sjekk er fersk:** har både Workerens egen sjekk og Upptime stoppet, er nivået «ukjent», med siste
   kjente status ved siden av. Oversikten viser hver for seg om adressene svarer og om tjenesten selv melder at den
   virker, og sier fra når sjekken herfra og sjekken utenfra er uenige.
@@ -206,7 +209,9 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
   - Én gang i timen hentes de 30 siste kjøringene per jobb fra GitHubs åpne API (uten token). Bare planlagte og manuelle
     kjøringer teller. Lagres i `app_kv` `schedules`: bare tider og resultat.
   - Panelet viser siste vellykkede kjøring, siste resultat og grensen per jobb (`JOBS` i `src/schedules.js`).
-  - E-post kl. 07 UTC, høyst én om dagen, når en jobb ikke har lykkes innenfor grensen eller siste kjøring feilet.
+  - E-post kl. 07 UTC, høyst én om dagen, når en jobb ikke har lykkes innenfor grensen eller siste kjøring feilet, og
+    når kontrollen selv er blind: GitHub har ikke svart for jobben på 6 timer (`failing_since`), jobben har aldri vært
+    kjent etter 6 timer (`first`), eller selve hentingen har ikke gått på 6 timer. Panelet viser det som «Får ikke hentet».
 
 ### API og MCP med token
 

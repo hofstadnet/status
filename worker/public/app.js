@@ -1111,7 +1111,7 @@ function rotationPanel(x) {
 }
 
 // De planlagte jobbene i GitHub Actions (src/schedules.js): siste vellykkede kjøring og siste resultat
-const JOB_LEVEL = { ok: ['up', 'I orden'], stale: ['down', 'Stille'], failed: ['down', 'Feilet'], unknown: ['unknown', 'Ikke hentet'] };
+const JOB_LEVEL = { ok: ['up', 'I orden'], stale: ['down', 'Stille'], failed: ['down', 'Feilet'], blind: ['down', 'Får ikke hentet'], unknown: ['unknown', 'Ikke hentet'] };
 function schedulesPanel(x) {
   const w = el('div');
   if (!x?.jobs?.length) { w.append(el('p', 'quiet', 'Ingen jobber å vise.')); return w; }

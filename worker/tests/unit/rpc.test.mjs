@@ -55,6 +55,25 @@ test('en forsinket eller dobbel rapport overskriver ikke en nyere feil, og gjør
   assert.equal((await db.prepare('SELECT state FROM reports').all()).results[0].state, 'ok');
 });
 
+test('en gammel rapport som nettopp kom, gir ikke fersk tilstand eller oppetid (F13)', async () => {
+  const { saveReport, reports, states, okShare } = await import('../../src/store.js');
+  const db = await memoryD1();
+  const t9 = Date.parse('2026-12-28T09:00:00Z');
+  const snap = (at, state) => ({ schema: 'hofstadnet-status/1', service: 'wx', at: new Date(at).toISOString(), ok: state === 'ok', state, version: 'x' });
+  // Sett kl. 09:00, mottatt kl. 10:02
+  assert.deepEqual(await saveReport(db, snap(t9, 'ok'), t9 + 62 * 60e3), { stored: true });
+  const now = t9 + 63 * 60e3;
+  const [wx] = await reports(db, ['wx'], now);
+  assert.equal(wx.shown, 'silent', 'for gammel til å gjelde, selv om den nettopp kom');
+  assert.equal(wx.delay_s, 62 * 60);
+  assert.deepEqual(await states(db, ['wx'], now), { wx: 'silent' });
+  assert.equal(wx.ok_share.day, 0, 'ingen fersk tid i oppetiden');
+  // Uten observed (eldre rader) gjelder mottakstiden som før
+  assert.ok(okShare([{ received: t9, state: 'ok' }], t9, t9 + 30 * 60e3) > 0.49);
+  // En rapport sett kl. 09:00 og mottatt 09:01 gjelder fra 09:01 til 09:15
+  assert.equal(okShare([{ received: t9 + 60e3, observed: t9, state: 'ok' }], t9, t9 + 15 * 60e3), 0.9333);
+});
+
 /** D1 i minnet, nok til mottaket, med node:sqlite. */
 async function memoryD1() {
   const { DatabaseSync } = await import('node:sqlite');
