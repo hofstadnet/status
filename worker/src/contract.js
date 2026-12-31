@@ -136,8 +136,11 @@ export function cleanDetail(d) {
   };
 }
 
-/** Tilstanden som vises: tjenestens egen, eller «silent» når rapporten er for gammel eller mangler. */
-export function shownState(received, state, now = Date.now(), service = null) {
-  if (!received || now - received > silentAfter(service)) return 'silent';
+/** Tilstanden som vises: tjenestens egen, eller «silent» når rapporten er for gammel eller mangler. Alderen regnes fra
+ *  når tjenesten så tilstanden (observed, `at` i rapporten), ikke fra når rapporten kom, så en rapport som kommer sent,
+ *  ikke gjør tjenesten fersk. Uten observed (eldre rader) brukes mottakstiden. */
+export function shownState(received, state, now = Date.now(), service = null, observed = null) {
+  const seen = Number.isFinite(observed) && observed > 0 ? Math.min(observed, received ?? observed) : received;
+  if (!received || !seen || now - seen > silentAfter(service)) return 'silent';
   return STATES.includes(state) ? state : 'down';
 }

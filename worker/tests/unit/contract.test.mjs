@@ -54,6 +54,9 @@ test('stille når rapporten er for gammel eller mangler', () => {
   assert.equal(shownState(now - SILENT_AFTER_MS - 1, 'ok', now), 'silent');
   assert.equal(shownState(now - 60000, 'degraded', now), 'degraded');
   assert.equal(shownState(now - 60000, 'rart', now), 'down');
+  // Alderen regnes fra når tilstanden ble sett: en rapport sett for en time siden som kom nå, er stille
+  assert.equal(shownState(now - 1000, 'ok', now, null, now - 3600e3), 'silent');
+  assert.equal(shownState(now - 1000, 'ok', now, null, now - 60e3), 'ok');
 });
 
 // Skjemaet hofstadnet-status/1 eies av wx (schema/status/v1.json). Kopien her holdes lik av den daglige kontrollen i
