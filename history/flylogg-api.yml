@@ -1,7 +1,7 @@
 url: https://flights.hofstad.net/api/v1/health
-status: down
+status: up
 code: 200
-responseTime: 60
-lastUpdated: 2026-12-30T03:06:38.154Z
+responseTime: 444
+lastUpdated: 2026-12-31T02:52:47.119Z
 startTime: 2026-12-24T19:07:33.137Z
 generator: Upptime <https://github.com/upptime/upptime>
