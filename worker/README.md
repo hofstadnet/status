@@ -321,6 +321,23 @@ hva den eier, hva den bruker og når den kjører. Svaret kommer fra `/api/v1/arc
   stemmer med koden.
 - `public/arkitektur.js` tegner med SVG fra variablene i stilarket, så lys og mørk visning følger med.
 
+## Sikkerhetskopi
+
+Hver natt fra kl. 02 UTC skrives tabellene i D1 til R2 (bøtta `status-backup`, `src/backup.js`): lista over det som
+utløper (`expiry`), `app_kv` (tilstanden til fornyeren, jobbene og bruken), rapportene og sjekkene. Delene er NDJSON i
+gzip med SHA-256 i `manifest.json`, og kopiene beholdes i 35 dager. Jobben i hofstadnet/operations kopierer dem
+kryptert ut av Cloudflare (`offsite.json`). Bøtta lages av `scripts/backup-buckets.mjs` i operations og må finnes før
+publiseringen.
+
+Gjenoppretting: hent mappa for en dag, lag SQL-en (skriptet kontrollerer hver del mot manifestet), og prøv den på en
+testdatabase før driften (`docs/restore-drill.md` i operations):
+
+```powershell
+cd D:\git\hofstadnet\status\worker
+node scripts\restore.mjs D:\gjenoppretting\status\backup\2027-01-04 D:\gjenoppretting\status.sql
+npx.cmd wrangler d1 execute hofstadnet-status --remote --file D:\gjenoppretting\status.sql
+```
+
 ## Kommandoer
 
 | Kommando            | Når                                                                                    |
