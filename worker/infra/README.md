@@ -15,16 +15,17 @@ etter godkjenning i miljøet `cloudflare`, og `drift` hver mandag. `plan` og `ap
 ## Utenfor koden (gjøres én gang)
 
 Kjør oppsettskriptet på PC-en, i mappen til repoet. Det lager miljøene `tofu-plan`, `cloudflare` og `production`
-(bare `main`), passfrasen (vises én gang i konsollen), repovariablene og tokenene fra [tokens.json](tokens.json), og spør om hemmelighetene. Det kan
-kjøres på nytt. Miljøet `status` til Upptime røres ikke.
+(bare `main`), passfrasen (vises én gang i konsollen) og repovariablene, og spør om hemmelighetene. Det kan
+kjøres på nytt. Tokenene lager det ikke (se under). Miljøet `status` til Upptime røres ikke.
 
 ```
 gh auth login
 powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1
 ```
 
-Oppstartstokenet `status-bootstrap` lager du selv (Manage Account → Account API Tokens → Create Token → Custom token,
-utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagres ikke.
+Tokenene og rettighetene står bare i tokens.json i [hofstadnet/token-rotator](https://github.com/hofstadnet/token-rotator/blob/main/tokens.json), som er den eneste lista. Fornyeren lager dem som mangler, neste natt.
+Skal de lages med en gang (første oppsett, eller når fornyeren står), kjøres `scripts/tokens.mjs` der med et
+oppstartstoken (*Account API Tokens: Edit* og *Zone: Read*, utløp 1 dag), se `docs/drift.md` i token-rotator.
 
 | Token | Hemmelighet | Miljø |
 | --- | --- | --- |
@@ -34,7 +35,7 @@ utløp 1 dag): *Account API Tokens: Edit* for kontoen og *Zone: Read*. Det lagre
 | `status-tofu-state` | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | cloudflare |
 | `status-deploy` | `CLOUDFLARE_DEPLOY_TOKEN` | production |
 
-Tokenene fornyes av fornyeren (hofstadnet/token-rotator), med rettighetene i `tokens.json` der. `status-deploy` har
+`status-deploy` har
 *Individual Workers Editor* bare for Workeren `hofstadnet-status`, og `status-tofu` har bare D1 Read. Publiseringen oppdaterer ikke adressen (custom domain), som er
 satt opp fra før: ny eller endret adresse gjøres med `npx wrangler deploy` fra PC-en med et token som har Workers
 Scripts Write for kontoen og Workers Routes Write for sonen, og som slettes etterpå.

@@ -1,6 +1,6 @@
 // Metning: bruken av kontoen hos Cloudflare mot det planen har med (Workers Paid), med anslag for resten av måneden og
 // for når en grense nås. Hentes én gang i timen fra Cloudflare (GraphQL Analytics og D1-listen) med et token som bare kan
-// lese tall (CF_ANALYTICS_TOKEN, infra/tokens.json «status-analytics»). Uten token vises bare at det mangler.
+// lese tall (CF_ANALYTICS_TOKEN, «status-analytics» i tokens.json i hofstadnet/token-rotator). Uten token vises bare at det mangler.
 //
 // Bare tall og navn på egne ressurser (databaser, Workere, bøtter). Lagres som én rad i app_kv («usage»), så det koster
 // én skriving i timen. Bare eieren ser det (Avansert).
