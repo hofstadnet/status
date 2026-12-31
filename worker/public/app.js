@@ -291,7 +291,8 @@ const METRIC_LABEL = {
 // Ukjente navn vises som de er, uten hofstadnet. foran, så et nytt måletall får et lesbart navn uten ny kode
 const metricLabel = (m) => METRIC_LABEL[m] || m.replace(/^hofstadnet\./, '').replace(/[._]/g, ' ');
 const KIND_LABEL = { service: 'Tjenestene', site: 'Adressene', db: 'Databasene', worker: 'Workers', bucket: 'Lagringen' };
-const RANGES = [['24t', 'Døgn', 1], ['7d', 'Uke', 7], ['30d', 'Måned', 30], ['90d', '90 dager', 90]];
+// Samme korte ord som tidsrommet i Været og perioden i Flylogg (docs/like-funksjoner.md i account)
+const RANGES = [['24t', '24 t', 1], ['7d', '7 d', 7], ['30d', '30 d', 30], ['90d', '90 d', 90]];
 const unitFmt = (u) => ({ ms: msText, bytes: bytesText, percent: (v) => pct(v, 2), count: countText })[u] || countText;
 const SLOTS = 8;
 

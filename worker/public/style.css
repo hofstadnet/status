@@ -44,7 +44,7 @@
 html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 body { margin: 0; font: 16px/1.45 var(--body); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; }
 :where(:root[data-theme="dark"]) body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
-main { max-width: 1180px; margin: 0 auto; padding: 12px 14px 48px; }
+main { max-width: var(--hn-max, 1480px); margin: 0 auto; padding: 12px 14px 48px; }
 a { color: var(--link); }
 h1, h2, h3 { font-family: var(--display); color: var(--ink); letter-spacing: -.02em; }
 h2 { font: 600 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--soft); margin: 24px 4px 10px; }
@@ -149,7 +149,7 @@ td.num, th.num { text-align: right; }
 :where(.sso):hover { border-color: var(--marine); }
 :where(.sso) svg { width: 20px; height: 20px; flex: none; }
 
-footer.foot { max-width: 1180px; margin: 0 auto; padding: 0 14px 32px; color: var(--soft); font-size: 13.5px; }
+footer.foot { max-width: var(--hn-max, 1480px); margin: 0 auto; padding: 0 14px 32px; color: var(--soft); font-size: 13.5px; }
 
 @media (max-width: 560px) {
   main { padding: 8px 10px 40px; }
