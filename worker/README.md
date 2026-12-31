@@ -159,7 +159,7 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
   Skrevne rader vises per database som fast drift (medianen per dag siste 14 dager) og engangsjobber (det som er over).
   For R2 står når grensen nås med dagens vekst, og hvor sikkert det er (r²); under 7 dager historikk gis ikke noe
   anslag. Hentes én gang i timen fra GraphQL Analytics og D1-listen med lesetokenet `CF_ANALYTICS_TOKEN` (tokenet
-  `status-analytics` i `infra/tokens.json`, lages av `scripts/setup.ps1`) og lagres som én rad i `app_kv` (`usage`).
+  `status-analytics` i tokens.json i hofstadnet/token-rotator, lages og fornyes av fornyeren) og lagres som én rad i `app_kv` (`usage`).
   Grensene står i `src/usage.js` (`PLAN`, `manual`) med datoen de ble hentet. Bare tall og navn på egne databaser, Workere og bøtter.
   Svarer ikke D1-listen eller loggene, beholdes tallene fra forrige måling for den delen, med tidspunktet i `stale`, og
   Kostnad viser at anslaget er usikkert (`budget.uncertain`). En tom del regnes aldri som null i forbruk: er databasene
@@ -173,7 +173,7 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
   - Hvert punkt kan åpnes (`#/avansert/avhengigheter?punkt=<id>`) og viser hvordan det fornyes: lenken dit det lages
     (`renew_url`), hvor det brukes, fremgangsmåten (`renew`), en PowerShell-kommando med kopiknapp (`command`), jobben
     som kjøres etterpå (`job_url`) og hvordan man ser at det virker (`verify`). Lenkene må være https. Kommandoen ber
-    om verdien skjult (`gh secret set` eller `setup.ps1 -ReplaceTokens`) og har den aldri i seg.
+    om verdien skjult (`gh secret set` eller `scripts/tokens.mjs` i token-rotator) og har den aldri i seg.
   - «Les inn fil» tar en fil på samme form som «Last ned lista» (`POST /api/v1/expiry/import`, høyst 200 punkter):
     punkter med samme id oppdateres, nye legges til, og ingenting slettes. Fremgangsmåtene står i denne fila og i
     databasen, ikke i repoet.
