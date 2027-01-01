@@ -1111,6 +1111,28 @@ function rotationPanel(x) {
   return w;
 }
 
+// Alarmene (src/alarms.js): det som er galt nå, og om det er sagt fra på e-post
+function alarmsPanel(x) {
+  const w = el('div');
+  const items = x?.items || [];
+  if (!items.length) w.append(el('p', 'quiet', 'Ingen åpne alarmer.'));
+  else {
+    const ul = el('ul', 'alarms');
+    for (const a of items) {
+      const li = el('li', `alarm tone-${a.tone === 'bad' ? 'bad' : 'warn'}`);
+      li.append(badge(a.tone === 'bad' ? 'down' : 'degraded', true, a.tone === 'bad' ? 'Alarm' : 'Obs'), ' ', el('strong', null, a.title));
+      const meta = [a.note, `Siden ${when(a.since)}`, a.sent ? `e-post ${when(a.sent)}` : 'ikke sendt ennå'].filter(Boolean).join(' · ');
+      li.append(el('div', 'quiet', meta));
+      ul.append(li);
+    }
+    w.append(ul);
+  }
+  w.append(el('p', 'quiet', x?.mail
+    ? 'Du får e-post når en tjeneste slutter å melde seg eller er nede, når en fast jobb stopper eller feiler en stund, når en planlagt jobb i GitHub ikke går, og ved 70, 85 og 95 % av kvotene. Én påminnelse kl. 08 hver dag mens noe står åpent. Det samme står under Varsler i Konto.'
+    : 'E-posten er ikke satt opp (ALERT_FROM og mottaker), så alarmene vises bare her og i Konto.'));
+  return w;
+}
+
 // De planlagte jobbene i GitHub Actions (src/schedules.js): siste vellykkede kjøring og siste resultat
 const JOB_LEVEL = { ok: ['up', 'I orden'], stale: ['down', 'Stille'], failed: ['down', 'Feilet'], blind: ['down', 'Får ikke hentet'], unknown: ['unknown', 'Ikke hentet'] };
 function schedulesPanel(x) {
@@ -1122,7 +1144,7 @@ function schedulesPanel(x) {
     return [{ node: a }, { text: j.last_ok ? when(j.last_ok) : '–' }, { text: j.last ? `${when(j.last.at)}${j.last.result === 'success' ? '' : ` (${j.last.result})`}` : '–' },
       { text: `${nf(0).format(j.max_hours)} t`, cls: 'num' }, { node: badge(lvl, true, txt) }];
   })));
-  w.append(el('p', 'quiet', `GitHub hopper av og til over planlagte kjøringer. Hentes hver time${x.at ? `, sist ${when(x.at)}` : ''}. Du får én e-post om dagen når en jobb ikke har lykkes innenfor grensen, eller siste kjøring feilet.`));
+  w.append(el('p', 'quiet', `GitHub hopper av og til over planlagte kjøringer. Hentes hver time (de ukentlige hver 6. time)${x.at ? `, sist ${when(x.at)}` : ''}. Du får e-post når en jobb ikke har lykkes innenfor grensen, eller siste kjøring feilet (se Alarmer under Jobber).`));
   return w;
 }
 
@@ -1476,6 +1498,7 @@ async function showAdvanced() {
     const waiting = s.services.filter((x) => !x.report).map((x) => svcName(x.service));
     $('#services').replaceChildren(...live.map(serviceCard));
     $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
+    $('#alarms').replaceChildren(alarmsPanel(s.alarms));
     $('#jobs').replaceChildren(jobsTable(live));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));

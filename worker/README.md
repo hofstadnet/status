@@ -109,7 +109,9 @@ alvorsgrad, feiltype, rute og status. Det krever at `CF_ANALYTICS_TOKEN` har «O
 airspace (luftromstjenesten) og account (Konto, melder hver time) skal ha binding-en. Konto og Luftrom vises i Avansert,
 ikke i den åpne oversikten. En ny tjeneste kobler seg på slik: legg navnet i `SERVICES`
 (wrangler.jsonc), gi den en binding `STATUS` til `hofstadnet-status` med entrypoint `StatusIngest`, og send
-`hofstadnet-status/1`, gjerne med `detail.jobs`. Før første rapport står den bare som «venter på første rapport».
+`hofstadnet-status/1`, gjerne med `detail.jobs`. Sett `every_h` (høyst så mange timer mellom to kjøringer) og
+`last_at` på hver jobb, så kan Alarmer si fra når en jobb har stoppet, også når tjenesten selv ikke rekker å melde det.
+Før første rapport står den bare som «venter på første rapport».
 
 ### Avansert
 
@@ -203,15 +205,39 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
     på 48 timer, eller siste kjøring feilet. Uten rapport noen gang regnes de 48 timene fra første sjekk etter at
     nøkkelen er satt.
 - **Planlagte jobber i GitHub** (under Avhengigheter, `src/schedules.js`): kopien utenfor Cloudflare (`offsite.yml`),
-  kontrollen av sertifikatene, samspillet og ukekontrollen av innstillingene i hofstadnet/operations. GitHub hopper av
-  og til over planlagte kjøringer uten å si fra (28.–29.12.2026 gikk ingen kopi), og en jobb som ikke går, kan ikke
-  varsle selv.
-  - Én gang i timen hentes de 30 siste kjøringene per jobb fra GitHubs åpne API (uten token). Bare planlagte og manuelle
-    kjøringer teller. Lagres i `app_kv` `schedules`: bare tider og resultat.
+  kontrollen av sertifikatene, samspillet og ukekontrollen av innstillingene i hofstadnet/operations, driftsvarselet i
+  Flylogg, helsesjekken av hofstad.net, reservesjekken (Upptime), kontrollene av oppsettet hos Cloudflare (`infra.yml`
+  i Flylogg, Været, appen og hofstad.net, `worker-infra.yml` her) og av utløpet av tokenene. GitHub hopper over
+  planlagte kjøringer uten å si fra (28.–29.12.2026 gikk ingen kopi, og en jobb satt til hver time går i praksis hver
+  6.–8. time), og en jobb som ikke går, kan ikke varsle selv. Grensene (`max_hours`) er satt etter det.
+  - Hver time hentes de 30 siste kjøringene for høyst 4 jobber (`PER_RUN`), de som er prøvd lengst siden først, fra
+    GitHubs åpne API (uten token, og grensen på 60 kall i timen deles med andre hos Cloudflare). De ukentlige hentes
+    hver 6. time (`check_h`). Bare planlagte og manuelle kjøringer teller. Lagres i `app_kv` `schedules`: bare tider og
+    resultat.
   - Panelet viser siste vellykkede kjøring, siste resultat og grensen per jobb (`JOBS` i `src/schedules.js`).
-  - E-post kl. 07 UTC, høyst én om dagen, når en jobb ikke har lykkes innenfor grensen eller siste kjøring feilet, og
-    når kontrollen selv er blind: GitHub har ikke svart for jobben på 6 timer (`failing_since`), jobben har aldri vært
-    kjent etter 6 timer (`first`), eller selve hentingen har ikke gått på 6 timer. Panelet viser det som «Får ikke hentet».
+  - Alarm (se under) når en jobb ikke har lykkes innenfor grensen eller siste kjøring feilet, og når kontrollen selv er
+    blind: GitHub har ikke svart for jobben på `blindHours` (minst 6 timer, og to runder rundt alle jobbene), jobben har
+    aldri vært kjent så lenge (`first`), eller selve hentingen har ikke gått på 6 timer. Panelet viser det som «Får ikke
+    hentet».
+- **Alarmer** (øverst under Jobber, `src/alarms.js`): ett sted som sier fra når noe har stoppet eller nærmer seg en
+  grense. Før dette ble det bare vist, og timesjobben i Luftrom døde hver time fra 28.12.2026 til 1.1.2027 uten at noen
+  fikk beskjed, selv om Status viste «redusert» hele tiden.
+  - Gir alarm: en tjeneste som er stille (ingen rapport innen `silentAfter`) eller melder «nede» i 15 min. En fast jobb
+    som har stoppet: Status regner selv ut fra `last_at` og `every_h` i `detail.jobs` (to runder, minst en runde og en
+    time, pluss et kvarter: `stopAfter`), så en jobb som dør før den sier fra, fanges selv om andre jobber fortsatt
+    sender rapporter. En jobb tjenesten sier er `failed` eller `late`, når det har vart omtrent en runde til (`failGrace`:
+    minst 30 min, høyst 6 t, en time uten takt). De planlagte jobbene i GitHub (over). Bruken mot grensene ved 70, 85 og
+    95 % av det som er brukt (ikke anslaget) av det planen har med, og kopien utenfor Cloudflare mot 10 GB gratis.
+    Månedskvotene én gang per nivå og måned, lagring én gang per nivå til bruken har vært 5 prosentpoeng under. Og at
+    bruken ikke er hentet på 6 timer, så kvotene ikke kan passes på.
+  - E-post til eieren (samme mottaker og avsender som under Det som utløper): med en gang noe nytt har vart ventetiden,
+    samlet i én e-post og høyst én per 30 minutter, med det som er i orden igjen. Ikke igjen om det samme før det er
+    rettet, bortsett fra én påminnelse kl. 07 UTC hver dag om det som står åpent. Uten e-post satt opp vises alarmene
+    bare i Avansert og i Konto.
+  - Varsler i Konto: `GET /api/produkt/v1/varsler` gir alarmene i kategorien `drift`, bare for eieren (kontrakten
+    `varsler` i hofstadnet/app, docs/produkt.md).
+  - Går hvert 5. minutt, sist i runden. Leser `reports`, `usage` og `schedules`, og skriver `app_kv` `alarms` bare når
+    noe nytt kommer til, blir sendt eller er borte. Bare navn på egne tjenester og jobber, tider og tall.
 
 ### API og MCP med token
 
