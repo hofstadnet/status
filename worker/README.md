@@ -223,6 +223,9 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
   grense. Før dette ble det bare vist, og timesjobben i Luftrom døde hver time fra 28.12.2026 til 1.1.2027 uten at noen
   fikk beskjed, selv om Status viste «redusert» hele tiden.
   - Gir alarm: en tjeneste som er stille (ingen rapport innen `silentAfter`) eller melder «nede» i 15 min. En fast jobb
+    der færre enn 80 % av kildene er ferske (`sources` i rapporten) i en time (`SOURCES_GRACE_MS`): 1.1.2027 kom det
+    ingen målinger fra den største kilden i Været på over sju timer uten e-post, fordi Været bare meldte «redusert». En
+    tjeneste som har meldt «redusert» i 3 timer uten at en annen alarm forklarer det (`DEGRADED_GRACE_MS`). En fast jobb
     som har stoppet: Status regner selv ut fra `last_at` og `every_h` i `detail.jobs` (to runder, minst en runde og en
     time, pluss et kvarter: `stopAfter`), så en jobb som dør før den sier fra, fanges selv om andre jobber fortsatt
     sender rapporter. En jobb tjenesten sier er `failed` eller `late`, når det har vart omtrent en runde til (`failGrace`:

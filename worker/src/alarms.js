@@ -4,6 +4,10 @@
 //
 // Det som gir alarm (collect):
 // - En tjeneste som har sluttet å melde seg (stille), eller som melder «nede».
+// - En tjeneste der for få av kildene er ferske (sources i rapporten, samme grense som reason.js), når det har vart
+//   SOURCES_GRACE_MS. 1.1.2027 stoppet målingene fra den største kilden i Været i mange timer uten e-post, fordi Været
+//   bare meldte «redusert».
+// - En tjeneste som har vært «redusert» i DEGRADED_GRACE_MS uten at noe av det over forklarer det.
 // - En fast jobb som har stoppet: Status regner selv ut fra siste kjøring (last_at) og takten (every_h) i rapporten,
 //   så en jobb som dør før den rekker å si fra, også fanges. Og en jobb tjenesten selv sier har feilet eller er sen,
 //   når det har vart en stund (failGrace), så én feilet kjøring ikke gir e-post.
@@ -34,6 +38,12 @@ export const QUOTA_HYSTERESIS = 0.05;
 export const MAIL_EVERY_MS = 30 * MIN;
 /** Målingen av bruken går hver time. Har den ikke gått på så lenge, er kvotevarselet blindt. */
 export const BLIND_MS = 6 * H;
+/** Under denne andelen ferske kilder er kildene for få (samme grense som reason.js og tjenestene selv). */
+export const SOURCES_LOW = 0.8;
+/** Hvor lenge for få ferske kilder må ha vart før det gir e-post. Kildene tar seg ofte inn igjen etter noen minutter. */
+export const SOURCES_GRACE_MS = H;
+/** Hvor lenge «redusert» uten annen alarm for tjenesten må ha vart før det gir e-post. */
+export const DEGRADED_GRACE_MS = 3 * H;
 
 export const SERVICE_NAME = { flights: 'Flylogg', wx: 'Været', 'wx-fc': 'Varselmodulen i Været', airspace: 'Luftrom', account: 'Konto' };
 const name = (s) => SERVICE_NAME[s] || s;
@@ -76,6 +86,13 @@ export function collect({ rows = [], services = [], usage = null, schedules = nu
       const why = reasons(r.report).map((x) => x.text).slice(0, 3).join('. ');
       out.push({ key: `svc:${s}:down`, tone: 'bad', title: `${name(s)} melder at den er nede`, note: why || 'Uten oppgitt grunn.', href: '#/avansert', grace: 15 * MIN });
     }
+    const first = out.length;
+    const src = r.report?.sources;
+    if (src?.total > 0 && Number.isFinite(src.fresh) && src.fresh / src.total < SOURCES_LOW) {
+      out.push({ key: `svc:${s}:sources`, tone: 'bad', title: `${name(s)} får ikke inn målinger fra alle kildene`,
+        note: `Bare ${src.fresh} av ${src.total} påslåtte kilder har levert nylig. En kilde kan være nede, eller nøkkelen eller henting kan ha stoppet.`,
+        href: '#/avansert', grace: SOURCES_GRACE_MS });
+    }
     for (const j of jobsOf(r.report)) {
       const everyH = Number(j.every_h) > 0 ? Number(j.every_h) : null;
       const last = Date.parse(j.last_at || '');
@@ -90,6 +107,10 @@ export function collect({ rows = [], services = [], usage = null, schedules = nu
         out.push({ ...base, key: `job:${s}:${j.id}:late`, tone: 'warn', title: `Jobben «${j.id}» i ${name(s)} er forsinket`,
           note: Number.isFinite(Date.parse(j.ok_at || '')) ? `Siste vellykkede kjøring ${when(j.ok_at)}.` : 'Har ikke lyktes på lenge.', grace: failGrace(everyH) });
       }
+    }
+    if (shown === 'degraded' && out.length === first) {
+      const why = reasons(r.report).map((x) => x.text).slice(0, 3).join('. ');
+      out.push({ key: `svc:${s}:degraded`, tone: 'warn', title: `${name(s)} melder «redusert»`, note: why || 'Uten oppgitt grunn.', href: '#/avansert', grace: DEGRADED_GRACE_MS });
     }
   }
   // De planlagte jobbene i GitHub. Grensene i src/schedules.js har alt med at GitHub hopper over kjøringer.

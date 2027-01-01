@@ -2,7 +2,7 @@
 // jobber og adresser på example.invalid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collect, quotaAlarms, advance, runAlarms, alarmsView, stopAfter, failGrace, levelOf, mailText, GRACE_MS, MAIL_EVERY_MS } from '../../src/alarms.js';
+import { collect, quotaAlarms, advance, runAlarms, alarmsView, stopAfter, failGrace, levelOf, mailText, GRACE_MS, MAIL_EVERY_MS, SOURCES_GRACE_MS, DEGRADED_GRACE_MS } from '../../src/alarms.js';
 import { ensureSchema, putKv, getKv, saveReport } from '../../src/store.js';
 import { alerts } from '../../src/produkt.js';
 
@@ -59,6 +59,23 @@ test('stille og nede tjenester, og jobber som feiler eller er sene', () => {
   // Bare tilstandene i jobs (uten detail) teller også
   const bare = { ...snap('b', NOW - MIN), jobs: { q: 'failed' }, detail: null };
   assert.deepEqual(collect({ rows: [row('b', NOW - MIN, bare)], services: ['b'], now: NOW }).map((a) => a.key), ['job:b:q:failed']);
+});
+
+test('for få ferske kilder gir alarm etter en time, og «redusert» uten annen grunn etter tre (Været 1.1.2027)', () => {
+  const src = (fresh, total, state = 'degraded') => ({ ...snap('w', NOW - MIN, { state }), sources: { total, fresh } });
+  const one = (s) => collect({ rows: [row('w', NOW - MIN, s)], services: ['w'], now: NOW });
+  const low = one(src(17, 47));
+  assert.deepEqual(low.map((a) => [a.key, a.tone, a.grace]), [['svc:w:sources', 'bad', SOURCES_GRACE_MS]]);
+  assert.match(low[0].note, /17 av 47/);
+  // 80 % eller mer er i orden, og uten påslåtte kilder er det ingenting å si
+  assert.deepEqual(one(src(40, 50, 'ok')), []);
+  assert.deepEqual(one(src(0, 0, 'ok')), []);
+  // «Redusert» med alle kildene ferske og ingen jobber som feiler: egen, svakere alarm med årsaken fra rapporten
+  const deg = one(src(50, 50));
+  assert.deepEqual(deg.map((a) => [a.key, a.tone, a.grace]), [['svc:w:degraded', 'warn', DEGRADED_GRACE_MS]]);
+  // En jobb som feiler, forklarer «redusert», så den generelle kommer ikke i tillegg
+  const job = { ...src(50, 50), jobs: { q: 'failed' }, detail: null };
+  assert.deepEqual(one(job).map((a) => a.key), ['job:w:q:failed']);
 });
 
 test('kvotene gir ett nivå om gangen ved 70, 85 og 95 %, av det som er brukt', () => {
