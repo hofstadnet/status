@@ -2,7 +2,7 @@
 // Oppdiktede repoer og adresser på example.invalid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runsFrom, fetchSchedules, judge, checkSchedules, schedulesData } from '../../src/schedules.js';
+import { runsFrom, fetchSchedules, judge, schedulesData, blindHours, JOBS as REAL } from '../../src/schedules.js';
 import { ensureSchema, putKv } from '../../src/store.js';
 
 async function memoryD1() {
@@ -56,27 +56,40 @@ test('hentingen beholder forrige tall når GitHub ikke svarer, og den nyeste vel
   assert.ok(urls.every((u) => u.startsWith('https://api.github.com/repos/demo/ops/actions/workflows/')));
 });
 
-test('varselet går én gang om dagen, og bare når noe er galt', async () => {
+test('Avansert får vurderingen av de ekte jobbene', async () => {
   const db = await memoryD1(); await ensureSchema(db);
-  const mails = [];
-  const env = { STATUS_DB: db, EMAIL: { send: async (m) => { mails.push(m); } }, ALERT_FROM: 'status@example.invalid', ALERT_TO: 'eier@example.invalid', STATUS_HOSTNAME: 'status.example.invalid' };
-  assert.deepEqual(await checkSchedules(env, NOW), { skipped: 'ikke hentet' });
-  await putKv(db, 'schedules', { at: at(0), jobs: {} });
-  // Ingen av de ekte jobbene er hentet ennå: ukjent, ikke stille
-  assert.deepEqual(await checkSchedules(env, NOW), { ok: true });
   const ok = { last_ok: at(1), last: { at: at(1), result: 'success' }, checked: at(0) };
-  await putKv(db, 'schedules', { at: at(0), jobs: { offsite: { ...ok, last_ok: at(40), last: { at: at(40), result: 'success' } }, certificates: ok, crosscheck: ok, audit: ok } });
-  const out = await checkSchedules(env, NOW);
-  assert.equal(out.sent, 1); assert.equal(mails.length, 1);
-  assert.match(mails[0].subject, /Kopi utenfor Cloudflare/);
-  assert.match(mails[0].text, /40 timer/);
-  assert.deepEqual(await checkSchedules(env, NOW + H), { skipped: 'sendt i dag' });
+  await putKv(db, 'schedules', { at: at(0), jobs: { offsite: { ...ok, last_ok: at(40), last: { at: at(40), result: 'success' } }, audit: ok } });
   const data = await schedulesData(db, NOW);
   assert.equal(data.jobs.find((j) => j.id === 'offsite').level, 'stale');
   assert.equal(data.jobs.find((j) => j.id === 'audit').level, 'ok');
 });
 
-test('kontrollen varsler når den selv ikke får hentet, også for en jobb som aldri har vært kjent (F14)', async () => {
+test('jobbene som går sjelden, hentes sjelden, og blir blinde først etter to hentinger', async () => {
+  const urls = [];
+  const fetcher = async (u) => { urls.push(u); return Response.json({ workflow_runs: [run(1)] }); };
+  const jobs = [JOBS[0], { ...JOBS[1], check_h: 6 }];
+  let s = await fetchSchedules(null, { fetcher, now: NOW, jobs });
+  assert.equal(urls.length, 2);
+  s = await fetchSchedules(s, { fetcher, now: NOW + H, jobs });
+  assert.equal(urls.length, 3, 'uke hoppes over en time etter');
+  assert.equal(s.jobs.uke.checked, new Date(NOW).toISOString());
+  s = await fetchSchedules(s, { fetcher, now: NOW + 6 * H, jobs });
+  assert.equal(urls.length, 5);
+  assert.equal(blindHours({}, 2), 6); assert.equal(blindHours({ check_h: 6 }, 2), 13); assert.equal(blindHours({}, 14), 9);
+  // Høyst perRun per runde, de som er prøvd lengst siden først, så alle kommer etter tur
+  const many = Array.from({ length: 6 }, (_, i) => ({ id: `j${i}`, repo: 'demo/ops', file: `j${i}.yml`, name: `J${i}`, max_hours: 30 }));
+  const seen = [];
+  let m = null;
+  for (let h = 0; h < 3; h++) { const before = urls.length; m = await fetchSchedules(m, { fetcher, now: NOW + h * H, jobs: many, perRun: 4 }); seen.push(urls.length - before); }
+  assert.deepEqual(seen, [4, 4, 4]);
+  assert.ok(many.every((j) => m.jobs[j.id].checked), 'alle er hentet etter to runder');
+  // Grensene i de ekte jobbene er lengre enn det GitHub i praksis bruker mellom kjøringene, og hver jobb har unik id
+  assert.equal(new Set(REAL.map((j) => j.id)).size, REAL.length);
+  for (const j of REAL) assert.ok(j.max_hours >= blindHours(j), j.id);
+});
+
+test('kontrollen er blind når den selv ikke får hentet, også for en jobb som aldri har vært kjent (F14)', async () => {
   // Fire timer med 503 fra GitHub for en jobb som aldri er hentet: først ukjent, etter BLIND_HOURS blind
   let s = null;
   const fail = async () => new Response('nei', { status: 503 });
@@ -93,13 +106,4 @@ test('kontrollen varsler når den selv ikke får hentet, også for en jobb som a
   assert.equal(judge(known, { now: NOW, jobs: JOBS })[0].level, 'blind');
   // Hentingen har ikke gått på et døgn: alt er blindt
   assert.equal(judge({ at: at(24), jobs: { kopi: { last_ok: at(25), last: { at: at(25), result: 'success' }, checked: at(24) } } }, { now: NOW, jobs: JOBS })[0].level, 'blind');
-
-  const db = await memoryD1(); await ensureSchema(db);
-  const mails = [];
-  const env = { STATUS_DB: db, EMAIL: { send: async (m) => { mails.push(m); } }, ALERT_FROM: 'status@example.invalid', ALERT_TO: 'eier@example.invalid' };
-  const jobs = Object.fromEntries(['offsite', 'certificates', 'crosscheck', 'audit'].map((id) => [id, { last_ok: null, last: null, checked: null, first: at(24), failed: at(0), failing_since: at(24) }]));
-  await putKv(db, 'schedules', { at: at(0), jobs });
-  const out = await checkSchedules(env, NOW);
-  assert.equal(out.sent, 1); assert.equal(out.bad, 4);
-  assert.match(mails[0].text, /ikke fått hentet jobben fra GitHub noen gang/);
 });

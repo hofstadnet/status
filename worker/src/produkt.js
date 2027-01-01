@@ -5,10 +5,12 @@
 // - Svarene ligger under /api/, så Access står foran, og Workeren sjekker innloggingen selv (src/access.js).
 // - Alle som er logget inn, får det samme som den åpne oversikten viser: oppe, problem eller nede per side.
 // - Bare eieren får det Avansert viser: fanene, tjenestene som ikke er åpne, og det som snart utløper.
+// - Varsler (kontrakten varsler, kategorien «drift» i Konto): bare eieren, alarmene fra src/alarms.js.
 // - Bare tekst og tall. Søketeksten logges aldri.
 
 import { openStatus, services } from './read.js';
 import { listExpiry } from './expiry.js';
+import { alarmsView } from './alarms.js';
 
 export const PREFIX = '/api/produkt/v1/';
 export const isProduktPath = (p) => p.startsWith(PREFIX);
@@ -97,9 +99,20 @@ export function search(viewer, q, open, expiry, hidden = []) {
   return { v: 1, hits };
 }
 
+/** Varsler på Konto (kategorien «drift»): alarmene som står åpne, det som er sendt først. Bare eieren, høyst 20. */
+export function alerts(viewer, alarms) {
+  if (!viewer?.owner) return { v: 1, part: 'status', items: [] };
+  const rank = { bad: 0, warn: 1 };
+  const items = (alarms || []).slice().sort((a, b) => (rank[a.tone] ?? 2) - (rank[b.tone] ?? 2) || (a.since < b.since ? -1 : 1)).slice(0, 20)
+    .map((a) => ({ id: String(a.key).replace(/[^a-z0-9-]+/gi, '-').slice(0, 80), category: 'drift', title: String(a.title).slice(0, 120),
+      due: String(a.since || '').slice(0, 10) || null, tone: a.tone === 'bad' ? 'bad' : 'warn', note: String(a.note || '').slice(0, 200), href: a.href || '#/avansert' }));
+  return { v: 1, part: 'status', items };
+}
+
 const loaders = {
   open: (env) => openStatus(env),
   expiry: (env) => listExpiry(env.STATUS_DB),
+  alarms: (env) => alarmsView(env, services(env)),
 };
 
 /**
@@ -116,6 +129,7 @@ export async function produkt(req, env, viewer, load = loaders) {
     const [open, expiry] = await Promise.all([load.open(env), viewer.owner ? load.expiry(env) : null]);
     return json(cards(viewer, open, expiry));
   }
+  if (what === 'varsler') return json(alerts(viewer, viewer.owner ? await load.alarms(env) : []));
   if (what === 'sok') {
     const q = (url.searchParams.get('q') || '').slice(0, 100);
     if (q.trim().length < 2) return json({ error: 'Søket må ha minst 2 tegn' }, 400);

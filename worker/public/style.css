@@ -503,3 +503,10 @@ tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
 /* «Prøv igjen» etter feil som et nytt forsøk kan rette (retryNote i app.js), som knappene ellers på siden */
 .btn.retry { min-height: 36px; margin-left: 4px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .btn.retry:hover { border-color: var(--link); }
+
+/* Alarmene øverst under Jobber (public/app.js, alarmsPanel) */
+.alarms { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.alarms .alarm { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule); }
+.alarms .alarm.tone-bad { border-color: var(--bad); }
+.alarms .alarm.tone-warn { border-color: var(--warn); }
+.alarms .alarm .quiet { margin-top: 4px; font-size: 14px; }

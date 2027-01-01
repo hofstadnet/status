@@ -133,3 +133,15 @@ test('viewerFor gir alle innloggede, userFor fortsatt bare eieren', async () => 
   assert.equal(await viewerFor(new Request('https://status.example.invalid/api/produkt/v1/meny'), e), null);
   assert.deepEqual(await userFor(req, { ...e, DEV_USER: 'eier@example.invalid' }), { email: 'eier@example.invalid', owner: true });
 });
+
+test('varsler: alarmene i kategorien drift bare for eieren, og de spør ikke databasen for andre', async () => {
+  let asked = 0;
+  const alarms = async () => { asked++; return [{ key: 'job:luft:soner:stopped', tone: 'bad', title: 'Jobben «soner» i Luftrom har stoppet', note: 'Sist kjørt 28.12.', href: '#/avansert/jobber', since: '2026-12-29T00:00:00.000Z' }]; };
+  const u = await (await produkt(get('varsler'), env, user, { ...load, alarms })).json();
+  assert.deepEqual(u, { v: 1, part: 'status', items: [] });
+  assert.equal(asked, 0);
+  const o = await (await produkt(get('varsler'), env, owner, { ...load, alarms })).json();
+  assert.equal(o.items.length, 1);
+  assert.deepEqual(Object.keys(o.items[0]).sort(), ['category', 'due', 'href', 'id', 'note', 'title', 'tone']);
+  assert.equal(o.items[0].category, 'drift'); assert.equal(o.items[0].due, '2026-12-29'); assert.match(o.items[0].id, /^[a-z0-9-]+$/i);
+});

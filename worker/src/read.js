@@ -1,6 +1,7 @@
 // Det Avansert og API-et med token leser: samme funksjoner for begge, så svarene er like. Bare lesing. Hver funksjon
 // gir { status, body }. Brukes av handleApi i src/index.js (innlogget eier) og av src/tokenapi.js (token).
 
+import { alarmsView } from './alarms.js';
 import { collect, catalog, series, parseQuery, loadInputs } from './series.js';
 import { lookupTrace, validId } from './lookup.js';
 import { probeSeries } from './probe.js';
@@ -26,8 +27,9 @@ export async function openStatus(env, now = Date.now()) {
 
 /** Alt i Avansert: tjenestene med rapport og årsak, egne sjekker, overganger, metning, kostnad og utløp. */
 export async function servicesData(env) {
-  const [list, probes, usage, expiry, changes, rotation, schedules] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
-    getKv(env.STATUS_DB, 'usage'), listExpiry(env.STATUS_DB), transitions(env.STATUS_DB, services(env)), rotationData(env.STATUS_DB), schedulesData(env.STATUS_DB)]);
+  const [list, probes, usage, expiry, changes, rotation, schedules, alarms] = await Promise.all([reports(env.STATUS_DB, services(env)), probeSeries(env.STATUS_DB),
+    getKv(env.STATUS_DB, 'usage'), listExpiry(env.STATUS_DB), transitions(env.STATUS_DB, services(env)), rotationData(env.STATUS_DB), schedulesData(env.STATUS_DB),
+    alarmsView(env, services(env))]);
   return ok({
     generated: new Date().toISOString(), services: list, probes, transitions: changes,
     usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
@@ -35,6 +37,8 @@ export async function servicesData(env) {
     expiry: { items: expiry, mail: !!(env.EMAIL && env.ALERT_FROM && (env.ALERT_TO || env.OWNER_EMAIL)) },
     rotation: env.ROTATION_REPORT_KEY ? rotation : null,
     schedules,
+    // Det som er galt nå (src/alarms.js), og om e-posten er satt opp
+    alarms: { items: alarms, mail: !!(env.EMAIL && env.ALERT_FROM && (env.ALERT_TO || env.OWNER_EMAIL)) },
   });
 }
 
