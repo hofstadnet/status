@@ -512,3 +512,9 @@ tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
 .alarms .alarm.tone-warn { border-color: var(--warn); }
 .alarms .alarm.tone-calm { border-color: var(--rule); }
 .alarms .alarm .quiet { margin-top: 4px; font-size: 14px; }
+
+/* Henter nå (public/fetching.js): framdrift som <progress>, med prosenten ved siden av */
+.fetching .lead-line { font-weight: 600; margin: 0 0 12px; }
+.fetch-bar { min-width: 150px; }
+.fetch-progress { display: flex; align-items: center; gap: 8px; }
+.fetch-progress progress { width: 110px; height: 10px; accent-color: var(--ok); }

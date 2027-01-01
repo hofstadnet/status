@@ -4,6 +4,7 @@ import { addFigShare } from './snapshare.js';
 import { jobWhy, jobHints, everyText } from './jobwhy.js';
 import { appTarget } from './toapp.js';
 import { ago } from './ago.js';
+import { fetchingPanel } from './fetching.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -1553,6 +1554,7 @@ async function showAdvanced() {
     $('#services').replaceChildren(...live.map(serviceCard));
     $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
     $('#alarms').replaceChildren(alarmsPanel(s.alarms));
+    $('#fetching').replaceChildren(fetchingPanel(s.fetching, { el, table, badge, svcName, emptyNote }));
     $('#jobs').replaceChildren(jobsTable(live, s.alarms?.items));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));

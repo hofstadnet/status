@@ -125,10 +125,14 @@ export function cleanDetail(d) {
     backfill: list(d.backfill, 10, (x) => (JOB_ID.test(x.id) && count(x.total) != null ? {
       id: x.id, label: cleanText(x.label)?.slice(0, 60) ?? null, done: Math.min(count(x.done) ?? 0, count(x.total)), total: count(x.total),
       per_day: amount(x.per_day), rows_per_unit: amount(x.rows_per_unit), bytes_per_unit: amount(x.bytes_per_unit), store: ['d1', 'r2'].includes(x.store) ? x.store : null,
+      // Den faste jobben som gjør hentingen (id i jobs), eller null når noe utenfor tjenesten gjør den
+      job: JOB_ID.test(x.job) ? x.job : null,
     } : null)),
     jobs: list(d.jobs, 40, (x) => (JOB_ID.test(x.id) && JOB_STATES.includes(x.state) ? {
       id: x.id, state: x.state, last_at: time(x.last_at), ok_at: time(x.ok_at), next_at: time(x.next_at),
       ms: amount(x.ms), n: count(x.n), every_h: amount(x.every_h), error: cleanText(x.error),
+      // Jobben henter data (målinger, varsler, kameraer, luftrom …), og et kort navn på den. Vises under Henter nå.
+      fetch: x.fetch === true, label: cleanText(x.label)?.slice(0, 40) ?? null,
     } : null)),
     events: list(d.events, 100, (x) => (ACTION.test(x.action) && ['audit', 'error'].includes(x.kind) && time(x.at) ? {
       at: time(x.at), kind: x.kind, action: x.action, by: ['owner', 'user', 'system'].includes(x.by) ? x.by : null,
