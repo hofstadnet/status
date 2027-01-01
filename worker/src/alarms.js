@@ -25,6 +25,7 @@ import { getKv, putKv, ensureSchema } from './store.js';
 import { shownState } from './contract.js';
 import { reasons } from './reason.js';
 import { saturation } from './usage.js';
+import { PRICES, costs } from './cost.js';
 import { judge } from './schedules.js';
 
 const H = 3600e3, MIN = 60e3;
@@ -71,7 +72,7 @@ function jobsOf(report) {
  * Det som er galt nå, som [{ key, tone, title, note, href, grace }]. rows er radene i reports ({ service, received,
  * state, observed, report }), usage verdien i app_kv «usage», schedules verdien i «schedules». Rene utregninger.
  */
-export function collect({ rows = [], services = [], usage = null, schedules = null, analytics = false, now = Date.now() }) {
+export function collect({ rows = [], services = [], usage = null, schedules = null, analytics = false, now = Date.now(), budget = null }) {
   const out = [];
   for (const s of services) {
     const r = rows.find((x) => x.service === s);
@@ -103,12 +104,17 @@ export function collect({ rows = [], services = [], usage = null, schedules = nu
       } else if (j.state === 'failed') {
         out.push({ ...base, key: `job:${s}:${j.id}:failed`, tone: 'bad', title: `Jobben «${j.id}» i ${name(s)} feiler`,
           note: `${j.error ? `${j.error}. ` : ''}${Number.isFinite(last) ? `Sist kjørt ${when(last)}.` : ''}`.trim() || 'Siste kjøring feilet.', grace: failGrace(everyH) });
+      } else if (j.state === 'never' && everyH) {
+        // Ny i rapporten eller aldri kommet i gang. Det samme som «stoppet»: har den ikke kjørt på to runder siden Status
+        // først så den (first i tilstanden), gis alarm. Til da står den som «Venter på første kjøring».
+        out.push({ ...base, key: `job:${s}:${j.id}:never`, tone: 'bad', title: `Jobben «${j.id}» i ${name(s)} har aldri kjørt`,
+          note: `Den skal gå hver ${hours(everyH)}, men har ikke meldt noen kjøring siden den dukket opp i rapporten.`, grace: stopAfter(everyH), waitFirst: true });
       } else if (j.state === 'late') {
         out.push({ ...base, key: `job:${s}:${j.id}:late`, tone: 'warn', title: `Jobben «${j.id}» i ${name(s)} er forsinket`,
           note: Number.isFinite(Date.parse(j.ok_at || '')) ? `Siste vellykkede kjøring ${when(j.ok_at)}.` : 'Har ikke lyktes på lenge.', grace: failGrace(everyH) });
       }
     }
-    if (shown === 'degraded' && out.length === first) {
+    if (shown === 'degraded' && out.slice(first).every((a) => a.waitFirst)) {
       const why = reasons(r.report).map((x) => x.text).slice(0, 3).join('. ');
       out.push({ key: `svc:${s}:degraded`, tone: 'warn', title: `${name(s)} melder «redusert»`, note: why || 'Uten oppgitt grunn.', href: '#/avansert', grace: DEGRADED_GRACE_MS });
     }
@@ -132,7 +138,7 @@ export function collect({ rows = [], services = [], usage = null, schedules = nu
     // En måling med uventet form skal ikke stoppe alarmene for jobbene
     let sat = null;
     try { sat = usage ? saturation(usage, now) : null; } catch { sat = null; }
-    out.push(...quotaAlarms(sat, now));
+    out.push(...quotaAlarms(sat, now, { usage, budget }));
   }
   return out;
 }
@@ -140,22 +146,59 @@ export function collect({ rows = [], services = [], usage = null, schedules = nu
 /** Nivået (0,7, 0,85 eller 0,95) bruken har nådd, eller null. */
 export const levelOf = (share) => (Number.isFinite(share) ? QUOTA_LEVELS.find((l) => share >= l) ?? null : null);
 
-/** Bruken hittil (ikke anslaget) mot grensen. Månedskvotene får måneden i nøkkelen, så de starter på nytt hver måned. */
-export function quotaAlarms(sat, now = Date.now()) {
+/** Typene der det bare begynner å koste når planen er brukt opp (Workers Paid), med pris i src/cost.js. Resten stopper. */
+export const isCost = (id) => id === 'budget' || Object.hasOwn(PRICES.items, id);
+const usd = (x) => `${(Math.round(x * 100) / 100).toFixed(2).replace('.', ',')} USD`;
+const nok = (x) => `${Math.max(1, Math.round(x * PRICES.nok.rate))} kr`;
+const unitText = (p) => (p.kind === 'bytes' ? 'GB' : p.kind === 'ms' ? 'million ms' : 'million');
+
+/**
+ * Kvotene. To slag:
+ * - Grenser der noe stopper (største D1-database, plassene i Access, kopien utenfor Cloudflare): alarm ved 70, 85 og
+ *   95 % av bruken hittil (ikke anslaget). Månedskvotene får måneden i nøkkelen, så de starter på nytt hver måned.
+ * - Det planen har med, der det over bare koster (R2-lagring, CPU-tid, kall, rader): én beskjed til orientering
+ *   (tone calm) når bruken eller anslaget for måneden går over, med hva det ventes å koste i måneden. 1.1.2027 kom
+ *   R2-lagringen på 125 % som en alarm, selv om det bare kostet noen øre. Og én når anslaget passerer budsjettet.
+ */
+export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null } = {}) {
   if (!sat) return [];
   const month = new Date(now).toISOString().slice(0, 7);
+  let c = null;
+  try { c = usage ? costs(usage, { now, budget }) : null; } catch { c = null; }
+  const costItem = (id) => c?.items?.find((x) => x.id === id);
   const items = [...(sat.items || []).filter((i) => i.limit > 0 && Number.isFinite(i.used)).map((i) => ({ ...i, share: i.used / i.limit })),
     ...(sat.manual || []).filter((m) => m.state === 'estimate' && Number.isFinite(m.share)).map((m) => ({ id: 'offsite', label: m.label, service: m.service, per: 'now', share: m.share, projected: null, limit: null }))];
   const out = [];
   for (const i of items) {
+    const what = i.what ? ` (${i.what})` : '';
+    const proj = i.per === 'month' && Number.isFinite(i.projected) && i.limit ? i.projected / i.limit : null;
+    const period = i.per === 'month' ? month : 'now';
+    if (isCost(i.id)) {
+      if (Math.max(i.share, proj ?? 0) < 1) continue;
+      const p = PRICES.items[i.id], ci = costItem(i.id), extra = ci ? ci.cost_projected : null;
+      const price = `${String(p.price).replace('.', ',')} USD per ${unitText(p)}`;
+      out.push({
+        key: `quota:${i.id}:${period}:cost`, quota: { id: i.id, level: 1, per: i.per, share: Math.max(i.share, proj ?? 0), cost: true },
+        tone: 'calm', title: `${i.label}${what} er over det planen har med${extra != null ? `: ca. ${usd(extra)} ekstra i måneden` : ''}`,
+        note: `${i.share >= 1 ? `${i.per === 'month' ? 'Brukt hittil denne måneden' : 'Brukt nå'}: ${pct(i.share)}` : `Med farten de siste 7 dagene blir det ${pct(proj)} ved månedsslutt`} av det planen har med. Ingenting stopper: det over koster ${price}${extra != null ? `, ca. ${usd(extra)} (${nok(extra)}) denne måneden` : ''}. Til orientering, ikke en feil.`,
+        href: '#/avansert/kostnad', grace: 0,
+      });
+      continue;
+    }
     const level = levelOf(i.share);
     if (!level) continue;
-    const proj = i.per === 'month' && Number.isFinite(i.projected) && i.limit ? i.projected / i.limit : null;
-    const what = i.what ? ` (${i.what})` : '';
     out.push({
-      key: `quota:${i.id}:${i.per === 'month' ? month : 'now'}:${Math.round(level * 100)}`, quota: { id: i.id, level, per: i.per, share: i.share },
+      key: `quota:${i.id}:${period}:${Math.round(level * 100)}`, quota: { id: i.id, level, per: i.per, share: i.share },
       tone: level >= 0.95 ? 'bad' : 'warn', title: `${i.label}${what}: ${pct(i.share)} av grensen`,
-      note: `${i.per === 'month' ? 'Brukt hittil denne måneden' : 'Brukt nå'}: ${pct(i.share)} av det planen har med.${proj != null ? ` Med farten de siste 7 dagene blir det ${pct(proj)} ved månedsslutt.` : ''}`,
+      note: `${i.per === 'month' ? 'Brukt hittil denne måneden' : 'Brukt nå'}: ${pct(i.share)} av grensen. Her stopper noe når grensen nås.${proj != null ? ` Med farten de siste 7 dagene blir det ${pct(proj)} ved månedsslutt.` : ''}`,
+      href: '#/avansert/kostnad', grace: 0,
+    });
+  }
+  if (c?.budget?.over) {
+    out.push({
+      key: `quota:budget:${month}:cost`, quota: { id: 'budget', level: 1, per: 'month', share: c.budget.share, cost: true },
+      tone: 'warn', title: `Kostnaden denne måneden ventes over budsjettet: ca. ${usd(c.projected)}`,
+      note: `Budsjettet er ${usd(c.budget.amount)} i måneden (BUDGET_USD). Anslaget er ${usd(c.projected)} (${nok(c.projected)}) med planen. Se hva som koster i Kostnad.`,
       href: '#/avansert/kostnad', grace: 0,
     });
   }
@@ -182,10 +225,13 @@ export function advance(prev, current, now = Date.now()) {
   const month = new Date(now).toISOString().slice(0, 7);
   for (const k of Object.keys(sentQuota)) {
     const [, id, period, lvl] = k.split(':');
+    // Nivåene som ble sendt før det som bare koster, fikk sin egen beskjed (cost), ryddes bort
+    if (lvl !== 'cost' && isCost(id)) { delete sentQuota[k]; continue; }
     if (period !== 'now' && period < month) delete sentQuota[k];
     if (period === 'now' && !open[k]) {
       const cur = current.find((a) => a.quota?.id === id);
-      if (!cur || cur.quota.share < Number(lvl) / 100 - QUOTA_HYSTERESIS) delete sentQuota[k];
+      const at = lvl === 'cost' ? 1 : Number(lvl) / 100;
+      if (!cur || cur.quota.share < at - QUOTA_HYSTERESIS) delete sentQuota[k];
     }
   }
   const state = { open, quota_sent: sentQuota, last_mail: prev?.last_mail ?? null, reminded: prev?.reminded ?? null };
@@ -202,11 +248,13 @@ export function mailText(env, { due = [], fixed = [], open = [], reminder = fals
   const parts = [];
   if (reminder) parts.push('Dette står fortsatt åpent i driften:', '', ...open.map((a) => line(env, a)), '');
   else {
-    if (due.length) parts.push(due.length === 1 ? 'Noe i driften trenger at du ser på det:' : 'Dette i driften trenger at du ser på det:', '', ...due.map((a) => line(env, a)), '');
+    const act = due.filter((a) => a.tone !== 'calm'), info = due.filter((a) => a.tone === 'calm');
+    if (act.length) parts.push(act.length === 1 ? 'Noe i driften trenger at du ser på det:' : 'Dette i driften trenger at du ser på det:', '', ...act.map((a) => line(env, a)), '');
+    if (info.length) parts.push('Til orientering (koster litt, men ingenting stopper):', '', ...info.map((a) => line(env, a)), '');
     if (fixed.length) parts.push('I orden igjen:', '', ...fixed.map((a) => `- ${a.title}`), '');
   }
   parts.push('Du får ikke ny e-post om det samme før det er rettet, bortsett fra én påminnelse kl. 08 hver dag mens noe står åpent.',
-    'Kvotene varsles ved 70, 85 og 95 % av det planen har med. Alt står også under Varsler i Konto og i Avansert.');
+    'Grenser der noe stopper, varsles ved 70, 85 og 95 %. Der det bare begynner å koste, får du én beskjed med hva det ventes å koste. Alt står også under Varsler i Konto og i Avansert.');
   if (site(env)) parts.push(`${site(env)}#/avansert/jobber`);
   return parts.join('\n').trim() + '\n';
 }
@@ -229,15 +277,20 @@ export async function alarmsView(env, services, now = Date.now()) {
   await ensureSchema(env.STATUS_DB);
   const [rows, usage, schedules, st] = await Promise.all([latest(env.STATUS_DB), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'schedules'), getKv(env.STATUS_DB, 'alarms')]);
   const open = st?.value?.open || {};
-  return collect({ rows, services, usage: usage?.value, schedules: schedules?.value, analytics: !!env.CF_ANALYTICS_TOKEN, now })
-    .map((a) => ({ key: a.key, tone: a.tone, title: a.title, note: a.note, href: a.href, url: a.url || null, since: new Date(open[a.key]?.first ?? now).toISOString(), sent: open[a.key]?.sent ? new Date(open[a.key].sent).toISOString() : null }));
+  return collect({ rows, services, usage: usage?.value, schedules: schedules?.value, analytics: !!env.CF_ANALYTICS_TOKEN, now, budget: Number(env.BUDGET_USD) || null })
+    .map((a) => {
+      const first = open[a.key]?.first ?? now, sent = open[a.key]?.sent ?? null;
+      // due: ventetiden er ute (eller e-posten er sendt). En jobb som venter på første kjøring, vises ikke som alarm før da.
+      const due = Boolean(sent) || now - first >= (a.grace ?? GRACE_MS);
+      return { key: a.key, tone: a.tone, title: a.title, note: a.note, href: a.href, url: a.url || null, since: new Date(first).toISOString(), sent: sent ? new Date(sent).toISOString() : null, due, wait_first: !!a.waitFirst };
+    });
 }
 
 /** Hvert 5. minutt: regner ut, sender e-post om det nye og påminnelsen kl. 07 UTC, og lagrer tilstanden når den endret seg. */
 export async function runAlarms(env, services, now = Date.now()) {
   await ensureSchema(env.STATUS_DB);
   const [rows, usage, schedules, prevKv] = await Promise.all([latest(env.STATUS_DB), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'schedules'), getKv(env.STATUS_DB, 'alarms')]);
-  const current = collect({ rows, services, usage: usage?.value, schedules: schedules?.value, analytics: !!env.CF_ANALYTICS_TOKEN, now });
+  const current = collect({ rows, services, usage: usage?.value, schedules: schedules?.value, analytics: !!env.CF_ANALYTICS_TOKEN, now, budget: Number(env.BUDGET_USD) || null });
   const prev = prevKv?.value || null;
   const { state, due, fixed, changed } = advance(prev, current, now);
   let dirty = changed, sent = 0;

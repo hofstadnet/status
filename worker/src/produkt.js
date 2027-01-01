@@ -102,10 +102,11 @@ export function search(viewer, q, open, expiry, hidden = []) {
 /** Varsler på Konto (kategorien «drift»): alarmene som står åpne, det som er sendt først. Bare eieren, høyst 20. */
 export function alerts(viewer, alarms) {
   if (!viewer?.owner) return { v: 1, part: 'status', items: [] };
-  const rank = { bad: 0, warn: 1 };
-  const items = (alarms || []).slice().sort((a, b) => (rank[a.tone] ?? 2) - (rank[b.tone] ?? 2) || (a.since < b.since ? -1 : 1)).slice(0, 20)
+  const rank = { bad: 0, warn: 1, calm: 2 };
+  // En jobb som venter på første kjøring, er ikke en alarm før ventetiden er ute (due i alarmsView)
+  const items = (alarms || []).filter((a) => !(a.wait_first && !a.due)).slice().sort((a, b) => (rank[a.tone] ?? 2) - (rank[b.tone] ?? 2) || (a.since < b.since ? -1 : 1)).slice(0, 20)
     .map((a) => ({ id: String(a.key).replace(/[^a-z0-9-]+/gi, '-').slice(0, 80), category: 'drift', title: String(a.title).slice(0, 120),
-      due: String(a.since || '').slice(0, 10) || null, tone: a.tone === 'bad' ? 'bad' : 'warn', note: String(a.note || '').slice(0, 200), href: a.href || '#/avansert' }));
+      due: String(a.since || '').slice(0, 10) || null, tone: a.tone === 'bad' ? 'bad' : a.tone === 'calm' ? 'calm' : 'warn', note: String(a.note || '').slice(0, 200), href: a.href || '#/avansert' }));
   return { v: 1, part: 'status', items };
 }
 

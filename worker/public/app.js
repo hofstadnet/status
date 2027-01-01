@@ -30,7 +30,7 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString('nb-NO', { dateStyle: 
 const LEVEL = {
   up: ['✓', 'Oppe'], ok: ['✓', 'I orden'], degraded: ['!', 'Problem'], down: ['✕', 'Nede'],
   silent: ['…', 'Stille'], unknown: ['?', 'Ukjent'],
-  failed: ['✕', 'Feilet'], late: ['!', 'Forsinket'], never: ['–', 'Aldri kjørt'], running: ['…', 'Kjører'], burning: ['!', 'For mange feil'],
+  failed: ['✕', 'Feilet'], late: ['!', 'Forsinket'], never: ['…', 'Venter på første kjøring'], stuck: ['✕', 'Har aldri kjørt'], calm: ['i', 'Til orientering'], running: ['…', 'Kjører'], burning: ['!', 'For mange feil'],
 };
 // En adresse som svarer, men der tjenesten selv melder feil (en jobb eller feilraten), er ikke nede. «Problem» alene ble
 // lest som at siden var nede.
@@ -464,7 +464,7 @@ function multiChart(res, days) {
 
 // ---- Jobbene i alle tjenestene ----
 
-const JOB_ORDER = { failed: 0, late: 1, never: 2, ok: 3 };
+const JOB_ORDER = { stuck: 0, failed: 0, late: 1, never: 2, ok: 3 };
 function jobRows(services) {
   const rows = [];
   for (const s of services) {
@@ -522,8 +522,10 @@ function jobMore(j) {
   loadJobLogs(j, logs, showHints);
   return div;
 }
-function jobsTable(services) {
-  const rows = jobRows(services);
+function jobsTable(services, alarms = []) {
+  // «Aldri kjørt» er to ting: ny og venter på første kjøring, eller har stått for lenge uten (alarmen job:…:never)
+  const stuck = new Set((alarms || []).filter((a) => a.wait_first && a.due).map((a) => a.key));
+  const rows = jobRows(services).map((j) => (j.state === 'never' && stuck.has(`job:${j.service}:${j.id}:never`) ? { ...j, state: 'stuck' } : j));
   if (!rows.length) return emptyNote('Ingen jobber meldt ennå.');
   const next = (j) => (j.next_at ? when(j.next_at) : everyText(j.every_h) || '–');
   const head = [['Tjeneste'], ['Jobb'], ['Tilstand'], ['Sist kjørt'], ['Sist i orden'], ['Tid', 'num'], ['Antall', 'num'], ['Neste'], ['Feil']];
@@ -539,7 +541,7 @@ function jobsTable(services) {
     const cells = [{ text: svcName(j.service) }, { node: btn }, { node: badge(JOB_STATE[j.state] || 'unknown', true) }, { text: j.last_at ? ago(j.last_at) : '–' },
       { text: j.ok_at ? ago(j.ok_at) : '–' }, { text: j.ms == null ? '–' : j.ms >= 1000 ? `${nf(1).format(j.ms / 1000)} s` : msText(j.ms), cls: 'num' },
       { text: j.n == null ? '–' : nf(0).format(j.n), cls: 'num' }, { text: next(j) },
-      { text: j.error || (j.state === 'late' || j.state === 'failed' || j.state === 'never' ? 'Trykk for forklaring' : ''), cls: j.error ? 'job-err' : 'job-err quiet' }];
+      { text: j.error || (j.state === 'late' || j.state === 'failed' || j.state === 'never' || j.state === 'stuck' ? 'Trykk for forklaring' : ''), cls: j.error ? 'job-err' : 'job-err quiet' }];
     for (const c of cells) { const td = el('td', c.cls); if (c.node) td.append(c.node); else td.textContent = c.text; tr.append(td); }
     const more = el('tr', 'job-more-row');
     const td = el('td'); td.colSpan = head.length; more.append(td);
@@ -1125,13 +1127,15 @@ function rotationPanel(x) {
 // Alarmene (src/alarms.js): det som er galt nå, og om det er sagt fra på e-post
 function alarmsPanel(x) {
   const w = el('div');
-  const items = x?.items || [];
+  // En jobb som venter på første kjøring, vises i Jobber, ikke her, før ventetiden er ute
+  const items = (x?.items || []).filter((a) => !(a.wait_first && !a.due));
   if (!items.length) w.append(emptyNote('Ingen åpne alarmer.'));
   else {
     const ul = el('ul', 'alarms');
     for (const a of items) {
-      const li = el('li', `alarm tone-${a.tone === 'bad' ? 'bad' : 'warn'}`);
-      li.append(badge(a.tone === 'bad' ? 'down' : 'degraded', true, a.tone === 'bad' ? 'Alarm' : 'Obs'), ' ', el('strong', null, a.title));
+      const tone = a.tone === 'bad' ? 'bad' : a.tone === 'calm' ? 'calm' : 'warn';
+      const li = el('li', `alarm tone-${tone}`);
+      li.append(badge(tone === 'bad' ? 'down' : tone === 'calm' ? 'calm' : 'degraded', true, tone === 'bad' ? 'Alarm' : tone === 'calm' ? 'Kostnad' : 'Obs'), ' ', el('strong', null, a.title));
       const meta = [a.note, `Siden ${when(a.since)}`, a.sent ? `e-post ${when(a.sent)}` : 'ikke sendt ennå'].filter(Boolean).join(' · ');
       li.append(el('div', 'quiet', meta));
       ul.append(li);
@@ -1139,7 +1143,7 @@ function alarmsPanel(x) {
     w.append(ul);
   }
   w.append(el('p', 'quiet', x?.mail
-    ? 'Du får e-post når en tjeneste slutter å melde seg eller er nede, når en fast jobb stopper eller feiler en stund, når en planlagt jobb i GitHub ikke går, og ved 70, 85 og 95 % av kvotene. Én påminnelse kl. 08 hver dag mens noe står åpent. Det samme står under Varsler i Konto.'
+    ? 'Du får e-post når en tjeneste slutter å melde seg eller er nede, når en fast jobb stopper eller feiler en stund, når en planlagt jobb i GitHub ikke går, ved 70, 85 og 95 % av grensene der noe stopper, og én gang med ventet kostnad når noe går over det planen har med. Én påminnelse kl. 08 hver dag mens noe står åpent. Det samme står under Varsler i Konto.'
     : 'E-posten er ikke satt opp (ALERT_FROM og mottaker), så alarmene vises bare her og i Konto.'));
   return w;
 }
@@ -1398,7 +1402,7 @@ function eventLog(services, changes = []) {
     })));
   return box;
 }
-const JOB_STATE = { ok: 'ok', failed: 'failed', late: 'late', never: 'never' };
+const JOB_STATE = { ok: 'ok', failed: 'failed', late: 'late', never: 'never', stuck: 'stuck' };
 
 function table(head, rows) {
   const t = el('table');
@@ -1510,7 +1514,7 @@ async function showAdvanced() {
     $('#services').replaceChildren(...live.map(serviceCard));
     $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
     $('#alarms').replaceChildren(alarmsPanel(s.alarms));
-    $('#jobs').replaceChildren(jobsTable(live));
+    $('#jobs').replaceChildren(jobsTable(live, s.alarms?.items));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));
     dashboard((id) => SERVICE_NAME[id] || siteName[id] || id);

@@ -85,7 +85,8 @@ svg { flex: none; }
 .lvl.lvl-up, .lvl.lvl-ok { background: var(--ok-bg); color: var(--ok); }
 .lvl.lvl-degraded { background: var(--warn-bg); color: var(--warn); }
 .lvl.lvl-down { background: var(--bad-bg); color: var(--bad); }
-.lvl.lvl-silent, .lvl.lvl-unknown, .lvl.lvl-never { background: var(--calm-bg); color: var(--calm); }
+.lvl.lvl-silent, .lvl.lvl-unknown, .lvl.lvl-never, .lvl.lvl-calm { background: var(--calm-bg); color: var(--calm); }
+.lvl.lvl-stuck { background: var(--bad-bg); color: var(--bad); }
 .lvl.lvl-failed, .lvl.lvl-burning { background: var(--bad-bg); color: var(--bad); }
 .lvl.lvl-late, .lvl.lvl-running { background: var(--warn-bg); color: var(--warn); }
 .lvl.small { font-size: 12.5px; padding: 2px 9px; }
@@ -509,4 +510,5 @@ tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
 .alarms .alarm { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule); }
 .alarms .alarm.tone-bad { border-color: var(--bad); }
 .alarms .alarm.tone-warn { border-color: var(--warn); }
+.alarms .alarm.tone-calm { border-color: var(--rule); }
 .alarms .alarm .quiet { margin-top: 4px; font-size: 14px; }

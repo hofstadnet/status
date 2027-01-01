@@ -189,3 +189,51 @@ test('planlagte jobber i GitHub gir alarm, og putKv-tilstanden blir brukt', asyn
   await putKv(db, 'schedules', { at: iso(NOW), jobs });
   assert.ok((await alarmsView({ STATUS_DB: db }, [], NOW)).some((a) => a.key === 'gh:offsite:stale'));
 });
+
+test('det som bare koster, gir én beskjed til orientering med ventet kostnad, ikke en alarm (R2 1.1.2027)', () => {
+  const sat = { items: [
+    { id: 'r2_storage', label: 'Lagring i R2', per: 'now', limit: 10e9, used: 12.5e9, projected: null },
+    { id: 'workers_cpu', label: 'CPU-tid i Workere', per: 'month', limit: 30e6, used: 9e6, projected: 60e6 },
+    { id: 'workers_requests', label: 'Kall til Workere', per: 'month', limit: 10e6, used: 8e6, projected: 9e6 },
+    { id: 'd1_db_max', label: 'Største D1-database', per: 'now', limit: 10e9, used: 8.6e9, projected: null },
+  ] };
+  const out = quotaAlarms(sat, NOW);
+  assert.deepEqual(out.map((a) => a.key), ['quota:r2_storage:now:cost', 'quota:workers_cpu:2027-01:cost', 'quota:d1_db_max:now:85']);
+  assert.equal(out[0].tone, 'calm'); assert.match(out[0].note, /Ingenting stopper/); assert.match(out[0].note, /0,015 USD per GB/);
+  assert.match(out[1].note, /200 % ved månedsslutt/);
+  assert.equal(out[2].tone, 'warn'); assert.match(out[2].note, /stopper noe/);
+  const mail = mailText({}, { due: out });
+  assert.match(mail, /Til orientering \(koster litt, men ingenting stopper\):\n\n- Lagring i R2/);
+  assert.match(mail, /trenger at du ser på det:\n\n- Største D1-database/);
+});
+
+test('et kvotenivå som ble sendt før det fikk egen kostnadsbeskjed, ryddes bort', () => {
+  const sat = { items: [{ id: 'r2_storage', label: 'Lagring i R2', per: 'now', limit: 10e9, used: 12.5e9, projected: null }] };
+  const prev = { open: { 'quota:r2_storage:now:95': { first: NOW - H, sent: NOW - H, tone: 'bad', title: 'x' } }, quota_sent: { 'quota:r2_storage:now:95': NOW - H } };
+  const r = advance(prev, quotaAlarms(sat, NOW), NOW);
+  assert.deepEqual(r.due.map((a) => a.key), ['quota:r2_storage:now:cost']);
+  assert.deepEqual(Object.keys(r.state.quota_sent), []);
+  assert.deepEqual(r.fixed, []);
+});
+
+test('en ny jobb venter på første kjøring, og gir alarm først når den har stått i to runder uten (wx-fc 1.1.2027)', async () => {
+  const s = snap('wx', NOW - MIN, { jobs: [{ id: 'fc-a', state: 'never', every_h: 1 }, { id: 'fc-b', state: 'never' }] });
+  const rows = [row('wx', NOW - MIN, s)];
+  const cur = collect({ rows, services: ['wx'], now: NOW });
+  assert.deepEqual(cur.map((a) => a.key), ['job:wx:fc-a:never']);
+  assert.equal(cur[0].grace, stopAfter(1));
+  let r = advance(null, cur, NOW); assert.equal(r.due.length, 0);
+  const at = (t) => [row('wx', t - MIN, snap('wx', t - MIN, { jobs: [{ id: 'fc-a', state: 'never', every_h: 1 }] }))];
+  r = advance(r.state, collect({ rows: at(NOW + 2 * H), services: ['wx'], now: NOW + 2 * H }), NOW + 2 * H); assert.equal(r.due.length, 0);
+  r = advance(r.state, collect({ rows: at(NOW + 3 * H), services: ['wx'], now: NOW + 3 * H }), NOW + 3 * H); assert.deepEqual(r.due.map((a) => a.key), ['job:wx:fc-a:never']);
+  // En jobb som venter, holder ikke «redusert» borte
+  const deg = snap('wx', NOW - MIN, { state: 'degraded', jobs: [{ id: 'fc-a', state: 'never', every_h: 1 }] });
+  assert.ok(collect({ rows: [row('wx', NOW - MIN, deg)], services: ['wx'], now: NOW }).some((a) => a.key === 'svc:wx:degraded'));
+  // Avansert og Varsler: vises ikke som alarm før ventetiden er ute
+  const db = await memoryD1(); await ensureSchema(db); await saveReport(db, s, NOW - MIN);
+  const view = await alarmsView({ STATUS_DB: db }, ['wx'], NOW);
+  assert.equal(view[0].due, false); assert.equal(view[0].wait_first, true);
+  assert.deepEqual(alerts({ owner: true }, view).items, []);
+  assert.equal(alerts({ owner: true }, [{ ...view[0], due: true }]).items.length, 1);
+  assert.equal(alerts({ owner: true }, [{ key: 'quota:r2:now:cost', tone: 'calm', title: 't', since: iso(NOW) }]).items[0].tone, 'calm');
+});
