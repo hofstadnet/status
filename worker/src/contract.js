@@ -101,6 +101,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const AREA = /^[a-z0-9][a-z0-9/_-]{0,40}$/;
 const ACTION = /^[a-z][a-z0-9._/-]{0,40}$/;
 const JOB_ID = /^[a-z][a-z0-9-]{0,30}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MODEL = /^[a-z0-9][a-z0-9.-]{1,59}$/;
 const time = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? new Date(t).toISOString() : null; };
 const list = (v, max, fn) => (Array.isArray(v) ? v.slice(0, max).filter(isObj).map(fn).filter(Boolean) : []);
 /** Feiltekst uten adresser, IP-er, nøkler eller tokens, høyst 120 tegn. Vises i Avansert › Jobber. */
@@ -129,6 +131,13 @@ export function cleanDetail(d) {
     jobs: list(d.jobs, 40, (x) => (JOB_ID.test(x.id) && JOB_STATES.includes(x.state) ? {
       id: x.id, state: x.state, last_at: time(x.last_at), ok_at: time(x.ok_at), next_at: time(x.next_at),
       ms: amount(x.ms), n: count(x.n), every_h: amount(x.every_h), error: cleanText(x.error),
+    } : null)),
+    // Bruken av språkmodeller per funksjon og måned (src/aicost.js): antall kall og tokens, aldri innhold. tokens er det
+    // som ikke er delt i inn og ut (eldre rader), og regnes som inn
+    ai: list(d.ai, 12, (x) => (JOB_ID.test(x.id) && MONTH.test(x.month) ? {
+      id: x.id, month: x.month, model: typeof x.model === 'string' && MODEL.test(x.model) ? x.model : null,
+      calls: count(x.calls) ?? 0, failed: count(x.failed) ?? 0, in_tok: count(x.in_tok) ?? 0, out_tok: count(x.out_tok) ?? 0,
+      tokens: count(x.tokens) ?? 0, cap: count(x.cap),
     } : null)),
     events: list(d.events, 100, (x) => (ACTION.test(x.action) && ['audit', 'error'].includes(x.kind) && time(x.at) ? {
       at: time(x.at), kind: x.kind, action: x.action, by: ['owner', 'user', 'system'].includes(x.by) ? x.by : null,
