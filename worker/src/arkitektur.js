@@ -29,8 +29,8 @@ export const NODES = {
 
 // Forklaringen per tjeneste. Avhengigheter, data og tider legges til fra koden.
 export const SERVICES = {
-  'hofstadnet-app': { does: 'Ett skall som viser Flylogg, Været og Status under /flylogg/, /vaeret/ og /status/, med felles meny, «I dag» og søk.', owns: 'Ingen data og ingen database. Alt kommer fra tjenestene.' },
-  'hofstadnet-web': { does: 'Den åpne bloggen og den felles personvernsiden. Sjekker seg selv hvert 5. minutt.', owns: 'Innleggene ligger i repoet. Ingen data om brukerne.' },
+  'hofstadnet-app': { does: 'Ett skall som viser Flylogg, Været og Status under /flylogg/, /vaeret/ og /status/, med felles meny, «I dag», søk og personvernsiden for hele appen.', owns: 'Ingen data og ingen database. Alt kommer fra tjenestene.' },
+  'hofstadnet-web': { does: 'Den åpne bloggen, med sin egen personvernside. Sjekker seg selv hvert 5. minutt.', owns: 'Innleggene ligger i repoet. Ingen data om brukerne.' },
   flights: { does: 'Flylogg: turer, spor, startsteder, vinger, klubber og statistikk. Henter klubbturer og legger vær og luftrom på turene.', owns: 'Turer og brukere (D1 flights), klubbtabellene (D1 flights-ext), spor og bilder (R2).' },
   wx: { does: 'Været: henter målinger fra stasjonene hvert minutt, sjekker kvaliteten og viser kart, lister, kamera og flyvær.', owns: 'Stasjoner, kilder og målinger (D1 wx), rådata og kartfliser (R2).' },
   'wx-fc': { does: 'Varselmodulen: henter værmodeller, regner termikk og sounding, og måler treffsikkerheten mot målingene.', owns: 'Varsler, termikk og treffsikkerhet (D1 wx-fc). Ingen egen adresse: brukes av Været.' },

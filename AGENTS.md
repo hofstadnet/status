@@ -25,8 +25,8 @@ Den nye statussiden i `worker/` (Cloudflare Worker, se [worker/README.md](worker
 - Følg de felles retningslinjene i https://github.com/hofstadnet/guidelines.
 - Alle endringer går via pull request med grønne sjekker. Ikke push til `main`.
 - Oppdater dokumentasjonen i samme pull request som endringen.
-- `worker/`: personvernet står i avsnittet Status på den felles personvernsiden (https://hofstad.net/personvern/#status,
-  `src/i18n/nb.ts` og `src/i18n/en.ts` i hofstadnet-web). Endres det som lagres, eller tjenestene siden bruker, lages en
+- `worker/`: personvernet står i avsnittet Status på personvernsiden til appen (https://app.hofstad.net/personvern/#status,
+  `src/personvern-tekst.js` i hofstadnet/app). Endres det som lagres, eller tjenestene siden bruker, lages en
   pull request der samtidig.
 - Ingen hemmeligheter, tokens eller private opplysninger i repoet. Repoet er offentlig.
 - Mappene `history/`, `api/` og `graphs/` skrives av Upptime og endres ikke for hånd. Upptime formaterer også
