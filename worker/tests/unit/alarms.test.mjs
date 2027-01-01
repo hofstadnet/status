@@ -87,7 +87,7 @@ test('kvotene gir ett nivå om gangen ved 70, 85 og 95 %, av det som er brukt', 
   ], manual: [{ service: 'B2', label: 'Kopien', state: 'estimate', share: 0.9 }, { state: 'free' }] };
   const out = quotaAlarms(sat, NOW);
   assert.deepEqual(out.map((a) => a.key), ['quota:rows:2027-01:70', 'quota:disk:now:95', 'quota:offsite:now:85']);
-  assert.match(out[0].note, /110 % ved månedsslutt/);
+  assert.match(out[0].note, /110 % ved periodeslutt/);
   assert.equal(out[1].tone, 'bad');
 });
 
@@ -160,6 +160,13 @@ test('kvotene: én e-post per nivå og måned, ikke igjen når bruken går litt 
   r = advance(s, quotaAlarms(sat(96, 'now'), NOW), NOW + 2 * H); assert.equal(r.due.length, 0); s = r.state;
   r = advance(s, quotaAlarms(sat(80, 'now'), NOW), NOW + 3 * H); s = r.state;
   r = advance(s, quotaAlarms(sat(96, 'now'), NOW), NOW + 4 * H); assert.equal(r.due.length, 1);
+  // Faktureringsperioden (22. til 21.): startdagen i nøkkelen, og nøkkelen lever hele perioden
+  const per = (used, start) => ({ ...sat(used), period: { start } });
+  const jan20 = Date.parse('2027-01-20T12:00:00Z'), jan23 = Date.parse('2027-01-23T12:00:00Z');
+  r = advance(null, quotaAlarms(per(72, '2026-12-22'), jan20), jan20); assert.deepEqual(r.due.map((a) => a.key), ['quota:rows:2026-12-22:70']); s = mark(r, jan20);
+  r = advance(s, quotaAlarms(per(73, '2026-12-22'), jan20 + H), jan20 + H); assert.equal(r.due.length, 0, 'ikke igjen i samme periode');
+  r = advance(r.state, quotaAlarms(per(71, '2027-01-22'), jan23), jan23); assert.deepEqual(r.due.map((a) => a.key), ['quota:rows:2027-01-22:70']);
+  assert.ok(!Object.keys(r.state.quota_sent).some((k) => k.includes('2026-12-22')));
 });
 
 test('bruken som ikke hentes, og uten e-post satt opp lagres ingenting som sendt', async () => {
@@ -200,7 +207,7 @@ test('det som bare koster, gir én beskjed til orientering med ventet kostnad, i
   const out = quotaAlarms(sat, NOW);
   assert.deepEqual(out.map((a) => a.key), ['quota:r2_storage:now:cost', 'quota:workers_cpu:2027-01:cost', 'quota:d1_db_max:now:85']);
   assert.equal(out[0].tone, 'calm'); assert.match(out[0].note, /Ingenting stopper/); assert.match(out[0].note, /0,015 USD per GB/);
-  assert.match(out[1].note, /200 % ved månedsslutt/);
+  assert.match(out[1].note, /200 % ved periodeslutt/);
   assert.equal(out[2].tone, 'warn'); assert.match(out[2].note, /stopper noe/);
   const mail = mailText({}, { due: out });
   assert.match(mail, /Til orientering \(koster litt, men ingenting stopper\):\n\n- Lagring i R2/);

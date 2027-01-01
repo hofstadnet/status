@@ -22,7 +22,8 @@ export const PLAN = {
   d1_rows_read: { service: 'D1', label: 'Leste rader i D1', per: 'month', limit: 25e9 },
   d1_storage: { service: 'D1', label: 'Lagring i D1', per: 'now', limit: 5e9, unit: 'bytes' },
   d1_db_max: { service: 'D1', label: 'Største D1-database (grense 10 GB)', per: 'now', limit: 10e9, unit: 'bytes' },
-  r2_storage: { service: 'R2', label: 'Lagring i R2', per: 'now', limit: 10e9, unit: 'bytes' },
+  // R2 faktureres i GB-måneder: snittet over perioden (used: påløpt hittil, projected: hele perioden, now: det som ligger nå)
+  r2_storage: { service: 'R2', label: 'Lagring i R2 (snitt for perioden)', per: 'month', limit: 10e9, unit: 'bytes' },
   r2_class_a: { service: 'R2', label: 'R2-skrivinger og lister (klasse A)', per: 'month', limit: 1e6 },
   r2_class_b: { service: 'R2', label: 'R2-lesinger (klasse B)', per: 'month', limit: 10e6 },
   logs_ingest: { service: 'Logger', label: 'Logger inn (Observability)', per: 'month', limit: 50e9, unit: 'bytes' },
@@ -50,6 +51,8 @@ export const OFFSITE_BUCKETS = ['flights-backup', 'wx-backup', 'account-backup',
 export const OFFSITE_FREE = 10e9;
 
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+/** Navnet skrivingen i databaser som er slettet, føres under. Cloudflare fakturerer den, men lista har dem ikke. */
+export const DELETED_DB = 'slettede-databaser';
 const NAME = /^[a-zA-Z0-9_.-]{1,63}$/;
 const clean = (s) => (typeof s === 'string' && NAME.test(s) ? s : null);
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
@@ -82,7 +85,8 @@ export const d1NeverMeasured = (usage) => !!usage?.stale && 'd1' in usage.stale 
 export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev = null } = {}) {
   const token = env.CF_ANALYTICS_TOKEN, account = env.CF_ACCOUNT_ID;
   if (!token || !account) return null;
-  const from = dayOf(now - 30 * DAY), to = dayOf(now);
+  // 31 dager: en faktureringsperiode kan begynne 31 dager før i dag (Analytics gir høyst 32 per spørring)
+  const from = dayOf(now - 31 * DAY), to = dayOf(now);
   const auth = { headers: { Authorization: `Bearer ${token}` } };
   const [a, list, obs, seats] = await Promise.all([
     graphql(token, QUERY, { a: account, s: from, e: to }, fetcher),
@@ -91,8 +95,11 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
     fetcher(`${API}/accounts/${account}/workers/observability/usage?from=${now - 30 * DAY}&to=${now}`, auth).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     accessSeats(account, auth, fetcher),
   ]);
+  // Faktureringsperioden: startdagen fra Cloudflare når Status har en nøkkel som kan lese den (CF_BILLING_TOKEN, bare
+  // Billing Read), ellers BILLING_DAY i oppsettet. Bare dagen i måneden lagres, ikke beløp, kort eller fakturaer.
+  const billing = await billingDay(env, account, fetcher);
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
-  const out = { at: now, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
+  const out = { at: now, billing, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
   const listOk = Array.isArray(list?.result);
   const stale = {};
   // Tidspunktet i stale er siste vellykkede måling av den delen. Var den alt gammel (eller aldri hentet: null) i
@@ -106,11 +113,11 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
     if (name) out.d1[name] = { bytes: num(d.file_size), written: {}, read: {} };
   }
   for (const x of listOk ? a.d1 || [] : []) {
-    const name = dbName.get(x.dimensions.databaseId);
-    if (!name) continue; // slettede databaser
+    // Slettede databaser (prøvegjenoppretting, midlertidige kopier) faktureres også: de samles under DELETED_DB
+    const name = dbName.get(x.dimensions.databaseId) || DELETED_DB;
     const db = (out.d1[name] ??= { bytes: null, written: {}, read: {} });
-    db.written[x.dimensions.date] = num(x.sum.rowsWritten);
-    db.read[x.dimensions.date] = num(x.sum.rowsRead);
+    db.written[x.dimensions.date] = num(db.written[x.dimensions.date]) + num(x.sum.rowsWritten);
+    db.read[x.dimensions.date] = num(db.read[x.dimensions.date]) + num(x.sum.rowsRead);
   }
   for (const x of a.w || []) {
     const name = clean(x.dimensions.scriptName);
@@ -142,6 +149,24 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
 }
 
 /**
+ * Startdagen for faktureringsperioden. Med CF_BILLING_TOKEN spørres Cloudflare (billable-usage/info, ankeret for
+ * abonnementet), ellers brukes BILLING_DAY. Gir { start_day, from_billing }. Svarer ikke Cloudflare, brukes oppsettet.
+ */
+export async function billingDay(env, account, fetcher = fetch) {
+  const fallback = { start_day: Math.min(Math.max(Math.trunc(Number(env.BILLING_DAY)) || 1, 1), 28), from_billing: false };
+  if (!env.CF_BILLING_TOKEN || !account) return fallback;
+  try {
+    const r = await fetcher(`${API}/accounts/${account}/billable-usage/info`, { headers: { Authorization: `Bearer ${env.CF_BILLING_TOKEN}` } });
+    if (!r.ok) return fallback;
+    const subs = (await r.json())?.result?.subscriptions;
+    const anchors = (Array.isArray(subs) ? subs : []).filter((x) => !x?.end_timestamp).map((x) => Date.parse(x?.billing_cycle_anchor_timestamp)).filter(Number.isFinite);
+    if (!anchors.length) return fallback;
+    const day = new Date(Math.min(...anchors)).getUTCDate();
+    return day >= 1 && day <= 28 ? { start_day: day, from_billing: true } : fallback;
+  } catch { return fallback; }
+}
+
+/**
  * Plassene i Access: hvor mange brukere som har en plass (access_seat). Krever «Access: Users Read». Svaret har
  * adressene til brukerne, men bare antallet beholdes. Gir { seats } eller { seats: null, missing: 'right' } når tokenet
  * mangler rettigheten, og null når Cloudflare ikke svarer.
@@ -167,13 +192,54 @@ export async function accessSeats(account, auth, fetcher = fetch) {
 const sumDays = (series, days) => days.reduce((t, d) => t + num(series?.[d]), 0);
 const median = (l) => { if (!l.length) return 0; const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
-/** Dagene i kalendermåneden fram til i dag, og hvor mange som er igjen. Faktureringen følger abonnementsdatoen, så det
- * er et anslag. */
-export function monthDays(now) {
-  const d = new Date(now), y = d.getUTCFullYear(), m = d.getUTCMonth();
-  const len = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), today = d.getUTCDate();
-  const days = Array.from({ length: today }, (_, i) => dayOf(Date.UTC(y, m, i + 1)));
-  return { days, left: len - today, length: len };
+/**
+ * Faktureringsperioden hos Cloudflare: fra dag `start` (1–28) i en måned til dagen før samme dag måneden etter. Med
+ * start 1 er det kalendermåneden. Gir dagene hittil (med i dag), hele dager igjen etter i dag, lengden og første og
+ * siste dag. Kontoen i hofstadnet har perioden 22. til 21. (BILLING_DAY i wrangler.jsonc).
+ */
+export function billingPeriod(now, start = 1) {
+  const s = Math.min(Math.max(Math.trunc(Number(start)) || 1, 1), 28);
+  const d = new Date(now);
+  let y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (d.getUTCDate() < s) { m -= 1; if (m < 0) { m = 11; y -= 1; } }
+  const from = Date.UTC(y, m, s), to = Date.UTC(y, m + 1, s);
+  const length = Math.round((to - from) / DAY);
+  const today = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - from) / DAY) + 1;
+  const days = Array.from({ length: today }, (_, i) => dayOf(from + i * DAY));
+  // Det som er igjen av i dag, regnes med i anslaget (dagens tall er bare fram til nå)
+  const restToday = 1 - (now - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())) / DAY;
+  return { days, left: length - today, rest: length - today + restToday, length, start: dayOf(from), end: dayOf(to - DAY), start_day: s };
+}
+/** Perioden for en måling: startdagen fra Cloudflare når vi har den, ellers fra oppsettet. */
+export const periodOf = (usage, now) => billingPeriod(now, usage?.billing?.start_day || 1);
+/** Bakoverkompatibelt navn: dagene i perioden hittil og dem som er igjen. */
+export const monthDays = (now, start = 1) => billingPeriod(now, start);
+
+/**
+ * Farten videre per døgn for én serie: siste hele døgn, eller medianen av de tre siste hele døgnene når den er lavere.
+ * Da teller ikke en engangsjobb som er ferdig (henting bakover, en prøvegjenoppretting), og heller ikke én dag med en
+ * topp. Snittet av 7 dager ga 96 mill. skrevne rader for januar 2027, da farten var 1,2 mill. i døgnet.
+ */
+export function rateOf(series, now) {
+  const l = lastDays(now, 3).map((d) => num(series?.[d]));
+  return Math.min(l[2], median(l));
+}
+
+/** Brukt i perioden og anslag ved periodeslutt for en liste serier: summen hittil, og farten per serie for resten. */
+export function flow(list, period, now) {
+  let used = 0, rate = 0;
+  for (const ser of list) { used += sumDays(ser, period.days); rate += rateOf(ser, now); }
+  return { used, projected: used + rate * period.rest, rate };
+}
+
+/**
+ * Lagring regnes i GB-måneder: snittet over perioden. Dagene hittil med tallet for dagen (eller siste kjente før den),
+ * resten med det som ligger nå. Gir brukt hittil (andelen av perioden som er gått) og anslaget for hele perioden.
+ */
+export function storageAverage(series, period, current) {
+  let sum = 0;
+  for (const d of period.days) sum += sumAt(series, d) ?? current;
+  return { used: sum / period.length, projected: (sum + current * period.left) / period.length };
 }
 const lastDays = (now, n) => Array.from({ length: n }, (_, i) => dayOf(now - (n - i) * DAY));
 
@@ -206,21 +272,22 @@ export function daysToLimit(series, limit) {
  */
 export function saturation(usage, now = Date.now()) {
   if (!usage) return null;
-  const { days, left } = monthDays(now), last7 = lastDays(now, 7), last14 = lastDays(now, 14), last30 = lastDays(now, 30);
-  const month = (series) => { const used = sumDays(series, days), rate = sumDays(series, last7) / 7; return { used, projected: used + rate * left }; };
-  const merge = (list, key) => { const o = {}; for (const x of list) for (const [d, v] of Object.entries(x[key] || {})) o[d] = num(o[d]) + num(v); return o; };
+  const period = periodOf(usage, now), last14 = lastDays(now, 14), last30 = lastDays(now, 30);
+  const { days, left } = period;
+  const month = (list) => { const f = flow(list, period, now); return { used: f.used, projected: f.projected }; };
+  const series = (list, key) => list.map((x) => x[key] || {});
   // Er databasene aldri målt (lista har ikke svart siden målingene startet), står de under «Ikke hentet» i stedet for som 0
   const d1Unknown = d1NeverMeasured(usage);
   const d1 = d1Unknown ? [] : Object.values(usage.d1), workers = Object.values(usage.workers), r2 = Object.values(usage.r2);
   const items = [];
   const add = (id, val, extra = {}) => { const p = PLAN[id]; items.push({ id, service: p.service, label: p.label, per: p.per, unit: p.unit || 'count', limit: p.limit, ...val, share: (val.projected ?? val.used) / p.limit, ...extra }); };
 
-  add('workers_requests', month(merge(workers, 'requests')));
-  add('workers_cpu', month(merge(workers, 'cpu_ms')));
-  if (!d1Unknown) add('d1_rows_written', month(merge(d1, 'written')));
-  if (!d1Unknown) add('d1_rows_read', month(merge(d1, 'read')));
-  add('r2_class_a', month(usage.r2ops.a));
-  add('r2_class_b', month(usage.r2ops.b));
+  add('workers_requests', month(series(workers, 'requests')));
+  add('workers_cpu', month(series(workers, 'cpu_ms')));
+  if (!d1Unknown) add('d1_rows_written', month(series(d1, 'written')));
+  if (!d1Unknown) add('d1_rows_read', month(series(d1, 'read')));
+  add('r2_class_a', month([usage.r2ops.a]));
+  add('r2_class_b', month([usage.r2ops.b]));
   const d1bytes = d1.reduce((t, x) => t + num(x.bytes), 0);
   if (!d1Unknown) add('d1_storage', { used: d1bytes, projected: null });
   const biggest = d1Unknown ? null : Object.entries(usage.d1).sort((a, b) => num(b[1].bytes) - num(a[1].bytes))[0];
@@ -228,11 +295,14 @@ export function saturation(usage, now = Date.now()) {
   // Cloudflare melder ikke hver bøtte hver dag: en bøtte uten tall den dagen telles med sitt siste tall (høyst 7 dager gammelt)
   const r2series = last30.map((d) => sumAt(r2.map((b) => b.bytes), d));
   const r2now = sumAt(r2.map((b) => b.bytes), new Date(now).toISOString().slice(0, 10)) ?? 0;
-  add('r2_storage', { used: r2now, projected: null }, { forecast: daysToLimit(r2series, PLAN.r2_storage.limit) });
+  // R2 regnes i GB-måneder: snittet over perioden, ikke det som ligger nå (now). used er det som er påløpt hittil.
+  const r2days = [...new Set([...last30, ...days])].sort();
+  const r2total = Object.fromEntries(r2days.map((d) => [d, sumAt(r2.map((b) => b.bytes), d)]).filter(([, v]) => v != null));
+  add('r2_storage', storageAverage([r2total], period, r2now), { now: r2now, forecast: daysToLimit(r2series, PLAN.r2_storage.limit) });
   if (usage.logs) {
-    const logs = merge(Object.values(usage.logs), 'bytes');
+    const logs = Object.values(usage.logs).map((l) => l.bytes || {});
     add('logs_ingest', month(logs));
-    add('logs_storage', { used: sumDays(logs, last7), projected: null });
+    add('logs_storage', { used: logs.reduce((t, l) => t + sumDays(l, lastDays(now, 7)), 0), projected: null });
   }
   if (usage.access?.seats != null) add('access_seats', { used: usage.access.seats, projected: null });
 
@@ -248,7 +318,8 @@ export function saturation(usage, now = Date.now()) {
   const buckets = Object.entries(usage.r2).map(([name, x]) => ({ name, bytes: [...last30].reverse().map((d) => x.bytes?.[d]).find((v) => v != null) ?? null, per_day: last30.map((d) => x.bytes?.[d] ?? null) }))
     .sort((a, b) => num(b.bytes) - num(a.bytes));
   items.sort((a, b) => SERVICES.indexOf(a.service) - SERVICES.indexOf(b.service));
-  return { at: new Date(usage.at).toISOString(), days: last30, month_days_left: left, items, manual: manual(usage, buckets), writers, scripts, buckets };
+  return { at: new Date(usage.at).toISOString(), days: last30, month_days_left: left,
+    period: { start: period.start, end: period.end, days_left: left, from_billing: !!usage.billing?.from_billing }, items, manual: manual(usage, buckets), writers, scripts, buckets };
 }
 
 /**

@@ -1,9 +1,11 @@
-// Kostnad (FinOps): beregnet kostnad hittil i måneden og anslag for hele måneden, fordelt på type og tjeneste, med det
+// Kostnad (FinOps): beregnet kostnad hittil i faktureringsperioden og anslag for hele perioden, fordelt på type og tjeneste, med det
 // planen har med trukket fra. Regnes av bruken som alt hentes én gang i timen (src/usage.js), så det koster ingen nye kall
-// eller skrivinger. Dette er et anslag ut fra listeprisene, ikke fakturaen: Cloudflare fakturerer etter
-// abonnementsdatoen, og avrunder selv.
+// eller skrivinger. Dette er et anslag ut fra listeprisene, ikke fakturaen: perioden følger abonnementsdatoen
+// (BILLING_DAY eller Cloudflare, src/usage.js billingPeriod), og Cloudflare avrunder selv.
 //
 // Prisene står bare her, med datoen de ble hentet. Andre tråder (kald lagring) bruker samme tall.
+
+import { periodOf, flow, storageAverage, rateOf } from './usage.js';
 
 export const PRICES = {
   fetched: '2026-12-26',
@@ -109,28 +111,20 @@ export function costOf(id, amount, now = Date.now()) {
   return round2((Math.max(0, num(amount) - p.included) / p.unit) * priceOf(id, now));
 }
 
-/** Dager i kalendermåneden fram til i dag, og hvor mange som er igjen. */
-function month(now) {
-  const d = new Date(now), y = d.getUTCFullYear(), m = d.getUTCMonth();
-  const len = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), today = d.getUTCDate();
-  return { days: Array.from({ length: today }, (_, i) => dayOf(Date.UTC(y, m, i + 1))), left: len - today, length: len };
-}
-
 /**
- * Bruken per type og tjeneste: hittil i måneden og anslag for hele måneden (snittet av de siste 7 dagene for resten).
- * Lagring er det som ligger nå. Gir { [type]: { used, projected, by: { [tjeneste]: { used, projected } } } }.
+ * Bruken per type og tjeneste i faktureringsperioden (src/usage.js periodOf): hittil og anslag for hele perioden (farten
+ * per serie, rateOf). Lagring i R2 er snittet over perioden (GB-måneder), D1 det som ligger nå.
+ * Gir { [type]: { used, projected, by: { [tjeneste]: { used, projected } } } }.
  */
 export function amounts(usage, now = Date.now()) {
-  const { days, left } = month(now);
-  const last7 = Array.from({ length: 7 }, (_, i) => dayOf(now - (7 - i) * DAY));
-  const sum = (series, list) => list.reduce((t, d) => t + num(series?.[d]), 0);
+  const period = periodOf(usage, now);
   const out = {};
-  const add = (id, svc, series) => {
-    const used = sum(series, days), projected = used + (sum(series, last7) / 7) * left;
+  const put = (id, svc, used, projected) => {
     const o = (out[id] ??= { used: 0, projected: 0, by: {} });
     const b = (o.by[svc] ??= { used: 0, projected: 0 });
     o.used += used; o.projected += projected; b.used += used; b.projected += projected;
   };
+  const add = (id, svc, series) => { const f = flow([series], period, now); put(id, svc, f.used, f.projected); };
   const stock = (id, svc, bytes) => {
     const o = (out[id] ??= { used: 0, projected: 0, by: {} });
     const b = (o.by[svc] ??= { used: 0, projected: 0 });
@@ -147,7 +141,8 @@ export function amounts(usage, now = Date.now()) {
   }
   for (const [name, b] of Object.entries(usage?.r2 || {})) {
     const latest = Object.keys(b.bytes || {}).sort().at(-1);
-    stock('r2_storage', serviceOf(name), latest ? b.bytes[latest] : 0);
+    const avg = storageAverage([b.bytes || {}], period, latest ? num(b.bytes[latest]) : 0);
+    put('r2_storage', serviceOf(name), avg.used, avg.projected);
   }
   // R2-kallene er ikke per bøtte i tallene vi henter, så de føres samlet
   if (usage?.r2ops) { add('r2_class_a', 'other', usage.r2ops.a); add('r2_class_b', 'other', usage.r2ops.b); }
@@ -183,6 +178,51 @@ export function shortHistory(usage, now = Date.now()) {
     .filter((x) => x.days < 7 && x.rows > 1e5).map(({ name, days }) => ({ name, days }));
 }
 const med14 = (series, days) => { const x = days.filter((k) => series && k in series).map((k) => num(series[k])).sort((a, b) => a - b), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
+
+/** Strømmene per type (det som telles per periode): én serie per database, Worker eller bøtte. */
+function streams(usage) {
+  const w = Object.values(usage?.workers || {}), d = Object.values(usage?.d1 || {});
+  return {
+    workers_requests: w.map((x) => x.requests || {}), workers_cpu: w.map((x) => x.cpu_ms || {}),
+    d1_rows_written: d.map((x) => x.written || {}), d1_rows_read: d.map((x) => x.read || {}),
+    r2_class_a: [usage?.r2ops?.a || {}], r2_class_b: [usage?.r2ops?.b || {}],
+    logs_ingest: Object.values(usage?.logs || {}).map((x) => x.bytes || {}),
+  };
+}
+
+/**
+ * Konklusjonen øverst i Kostnad, regnet av målingene: ventet tillegg i perioden og påløpt hittil, hva som driver det
+ * (for hver type over planen: hvor mye som var engangsjobber, altså over farten nå, og farten nå per døgn), og neste
+ * periode med farten nå. Engangsjobbene ganges ikke opp. thin: for få dager med tall til et anslag.
+ */
+export function outlook(usage, items, now = Date.now()) {
+  const period = periodOf(usage, now), st = streams(usage);
+  const last3 = Array.from({ length: 3 }, (_, i) => dayOf(now - (3 - i) * DAY));
+  const measured = Object.values(usage?.d1 || {}).some((x) => last3.every((k) => x.written && k in x.written));
+  const drivers = items.filter((x) => x.cost_projected > 0).map((x) => {
+    const list = st[x.id] || [];
+    const rate = list.reduce((t, ser) => t + rateOf(ser, now), 0);
+    const oneOff = list.reduce((t, ser) => { const r = rateOf(ser, now); return t + period.days.reduce((u, k) => u + Math.max(0, num(ser[k]) - r), 0); }, 0);
+    return { id: x.id, label: x.label, kind: x.kind, included: x.included, used: x.used_amount, projected: x.projected_amount, one_off: Math.round(oneOff),
+      per_day: list.length ? Math.round(rate) : null, cost: x.cost_projected };
+  }).sort((a, b) => b.cost - a.cost);
+  // Neste periode: farten nå for en hel periode, lagring som det ligger nå
+  const next = {};
+  for (const [id, list] of Object.entries(st)) next[id] = list.reduce((t, ser) => t + rateOf(ser, now), 0) * MONTH_DAYS;
+  next.d1_storage = Object.values(usage?.d1 || {}).reduce((t, x) => t + num(x.bytes), 0);
+  next.r2_storage = Object.values(usage?.r2 || {}).reduce((t, b) => { const k = Object.keys(b.bytes || {}).sort().at(-1); return t + (k ? num(b.bytes[k]) : 0); }, 0);
+  const nextItems = Object.keys(PRICES.items).map((id) => ({ id, label: PRICES.items[id].label, kind: PRICES.items[id].kind, amount: Math.round(num(next[id])), included: PRICES.items[id].included, cost: costOf(id, next[id], now) }));
+  // Det samme uten det som var over farten nå (engangshentinger, bygging og testing): hvor mye av tillegget som kommer av arbeidet
+  const extraSteady = round2(drivers.reduce((t, x) => t + costOf(x.id, x.projected - x.one_off, now), 0));
+  const extraProjected = round2(items.reduce((t, x) => t + x.cost_projected, 0)), nextExtra = round2(nextItems.reduce((t, x) => t + x.cost, 0));
+  return {
+    this_period: round2(PRICES.base + extraProjected), normal_month: round2(PRICES.base + nextExtra), from_work: round2(Math.max(0, extraProjected - extraSteady)),
+    period: { start: period.start, end: period.end, days_left: period.left, from_billing: !!usage?.billing?.from_billing },
+    extra_used: round2(items.reduce((t, x) => t + x.cost_used, 0)), extra_projected: round2(items.reduce((t, x) => t + x.cost_projected, 0)),
+    drivers, next: { extra: round2(nextItems.reduce((t, x) => t + x.cost, 0)), over: nextItems.filter((x) => x.cost > 0), d1_rows_written: nextItems.find((x) => x.id === 'd1_rows_written') },
+    thin: !measured,
+  };
+}
 
 /** Kostnaden fordelt på tjenestene etter andelen av bruken (det over planen deles i samme forhold). */
 function split(total, a, key) {
@@ -231,7 +271,7 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const total = round2(PRICES.base + usageCost);
   // Skrevne rader i fast drift (medianen per database de siste 14 dagene, for en hel måned) og engangsjobber (resten,
   // som henting bakover). Det er den faste delen som avgjør kostnaden på sikt.
-  const len = month(now).length;
+  const len = periodOf(usage, now).length;
   const last14 = Array.from({ length: 14 }, (_, i) => dayOf(now - (14 - i) * DAY));
   const med = (l) => { const x = [...l].sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : 0; };
   const steadyRows = Object.values(usage.d1 || {}).reduce((t, d) => t + med(last14.filter((k) => d.written && k in d.written).map((k) => num(d.written[k]))) * len, 0);
@@ -243,7 +283,7 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
     nok: PRICES.nok, steady_month: { amounts: base, total: baseTotal, short: shortHistory(usage, now) }, compare: compare(base, now),
     prices_age_days: Math.floor((now - Date.parse(PRICES.fetched)) / 864e5), prices_stale: (now - Date.parse(PRICES.fetched)) / 864e5 > PRICE_MAX_AGE_DAYS,
     base: PRICES.base, used: round2(PRICES.base + usedCost), projected: total, by_service: sumBy, items, scenarios, steady_writes: steady,
-    logs_missing: !usage.logs,
+    logs_missing: !usage.logs, outlook: outlook(usage, items, now),
     // Deler med tall fra en eldre måling (src/usage.js): når de er fra, eller null når de aldri er hentet
     stale: usage.stale || null,
     budget: { amount: b, suggested: SUGGESTED_BUDGET, over: b != null && total > b, share: b ? total / b : null, uncertain: !usage.logs || !!usage.stale },
