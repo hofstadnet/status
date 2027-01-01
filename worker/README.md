@@ -129,6 +129,13 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste. Avansert er den ene
   inngangen til driften (også fra Admin i Konto). Kortene for Flylogg og Været lenker til det bare delen har og ikke
   sender hit (`PART_DETAIL` i `public/app.js`): hver kilde i Været, klubbdataene og revisjonsloggen i Flylogg.
+- **Henter nå** (øverst under Jobber, `src/fetching.js`, `public/fetching.js`, `fetching` i `/api/v1/services`): alt som
+  henter data, samlet. Engangshentinger (`detail.backfill`) med framdrift, det som er igjen, farten siste døgn (meldt av
+  tjenesten eller målt av Status i `bf_pace`), ferdigtid bare når farten er målt, når den faste jobben som gjør hentingen
+  (`job`) sist kjørte, og skriving per døgn når tjenesten melder rader per enhet. Faste hentinger er jobbene som
+  tjenesten merker med `fetch: true` og et kort navn (`label`), med tilstand, siste kjøring og hvor ofte. Under står
+  skrevne rader i D1 siste hele døgn per tjeneste mot det planen har med per døgn. Navnene kommer fra tjenestene og
+  nevner aldri kilder.
 - **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først. Trykk på en jobb, så
   foldes den ut på stedet (ingen ny side): hvorfor den står som den gjør, alle tidene, faste forslag til hva som kan være
   feil ut fra kjente feiltyper (tidsavbrudd, grense nådd, nøkkel avvist, kilden nede, database, uventet format, stoppet
