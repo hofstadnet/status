@@ -45,6 +45,8 @@ html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 body { margin: 0; font: 16px/1.45 var(--body); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; }
 :where(:root[data-theme="dark"]) body { background: radial-gradient(120% 60% at 50% -10%, #14303F 0%, transparent 60%), linear-gradient(180deg, var(--bg-2), var(--bg) 420px); background-attachment: fixed; }
 main { max-width: var(--hn-max, 1480px); margin: 0 auto; padding: 12px 14px 48px; }
+/* Med sidemenyen på PC: samme marg som de andre sidene (fellespakken), så innholdet står på samme sted når man bytter side */
+@media (min-width: 861px) { body.hn-has-side main { padding: var(--hn-pad-top, 32px) var(--hn-pad, 40px) 48px; } body.hn-has-side footer.foot { padding-left: var(--hn-pad, 40px); padding-right: var(--hn-pad, 40px); } }
 a { color: var(--link); }
 h1, h2, h3 { font-family: var(--display); color: var(--ink); letter-spacing: -.02em; }
 h2 { font: 600 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--soft); margin: 24px 4px 10px; }
