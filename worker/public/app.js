@@ -1467,12 +1467,21 @@ function aiCostPanel(a) {
   const w = el('div', 'cost');
   if (!a) { w.append(emptyNote('Ingen KI-bruk meldt ennå. Flylogg og Været melder den med rapporten hvert 5. minutt.')); return w; }
   const nok = a.nok || null;
-  const card = el('article', 'card hn-card lvl-up');
-  card.append(el('p', 'answer', `Ca. ${kr2(a.projected, nok)} denne måneden`));
+  const inc = a.included;
+  const over = inc && (inc.extra_used > 0 || inc.extra_projected > 0);
+  const card = el('article', `card hn-card lvl-${over ? 'degraded' : 'up'}`);
+  const pctOf = (v) => `${nf(v < 0.1 ? 1 : 0).format(v * 100)} %`;
+  card.append(el('p', 'answer', inc
+    ? (over ? `Over kreditten: ca. ${kr2(inc.extra_projected ?? inc.extra_used, nok)} ekstra denne måneden.`
+      : `Innenfor kreditten på ${nf(0).format(inc.usd)} USD i måneden. Ingen ekstra kostnad.`)
+    : `Ca. ${kr2(a.projected, nok)} denne måneden`));
   const dl = el('dl', 'figs');
-  dl.append(fig('Brukt hittil i måneden', kr2(a.used, nok)), fig('Anslag for måneden', kr2(a.projected, nok)),
+  dl.append(fig('Brukt hittil i måneden', `${kr2(a.used, nok)}${inc ? ` (${pctOf(inc.share_used)} av kreditten)` : ''}`),
+    fig('Anslag for måneden', inc && !inc.sure ? 'for tidlig, under tre dager med tall' : `${kr2(a.projected, nok)}${inc ? ` (${pctOf(inc.share_projected)})` : ''}`),
+    ...(inc ? [fig('Med i abonnementet', `${nf(0).format(inc.usd)} USD i måneden`)] : []),
     fig('Forrige måned', kr2(a.prev_used, nok)), fig('Høyst, med taket i tjenestene', a.cap_usd ? kr2(a.cap_usd, nok) : '–'));
   card.append(dl);
+  if (inc) card.append(el('p', 'quiet', 'Annen bruk av samme kreditt (for eksempel i Console eller andre verktøy) er ikke med her. Saldoen står i Console.'));
   if (a.approx) card.append(el('p', 'quiet', 'Omtrentlig: noen eldre kall er ikke delt i inn og ut, og er regnet som inn. Det faktiske kan være litt høyere.'));
   if (a.unpriced?.length) card.append(el('p', 'health', `Mangler pris for ${a.unpriced.join(', ')}. Legg den inn i AI_PRICES i src/aicost.js.`));
   if (a.prices_stale) card.append(el('p', 'health', `Prisene er ${a.prices_age_days} dager gamle (hentet ${a.prices_fetched}). Sjekk prislisten og oppdater AI_PRICES i src/aicost.js.`));
