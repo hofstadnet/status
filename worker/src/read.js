@@ -7,6 +7,7 @@ import { lookupTrace, validId } from './lookup.js';
 import { probeSeries } from './probe.js';
 import { saturation } from './usage.js';
 import { costs } from './cost.js';
+import { aiCosts } from './aicost.js';
 import { forecast } from './forecast.js';
 import { reports, getKv, transitions, states } from './store.js';
 import { parseErrorQuery, errorDetail } from './errors.js';
@@ -34,6 +35,8 @@ export async function servicesData(env) {
     generated: new Date().toISOString(), services: list, probes, transitions: changes,
     usage: env.CF_ANALYTICS_TOKEN ? saturation(usage?.value) : null, usage_missing: !env.CF_ANALYTICS_TOKEN,
     cost: env.CF_ANALYTICS_TOKEN ? costs(usage?.value, { budget: Number(env.BUDGET_USD) }) : null,
+    // KI-kostnaden, regnet ut av det tjenestene teller (src/aicost.js). Trenger ingen nøkkel hos leverandøren.
+    ai_cost: aiCosts(list),
     expiry: { items: expiry, mail: !!(env.EMAIL && env.ALERT_FROM && (env.ALERT_TO || env.OWNER_EMAIL)) },
     rotation: env.ROTATION_REPORT_KEY ? rotation : null,
     schedules,
