@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saturation, trend, daysToLimit, monthDays, fetchUsage, accessSeats, manual, PLAN, SERVICES, sumAt } from '../../src/usage.js';
+import { saturation, trend, daysToLimit, monthDays, billingPeriod, fetchUsage, accessSeats, manual, PLAN, SERVICES, sumAt } from '../../src/usage.js';
 
 const DAY = 864e5;
 const now = Date.UTC(2026, 11, 26, 12);
@@ -50,10 +50,11 @@ test('saturation regner brukt, anslag og andel, og skiller fast drift fra engang
 
 test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', async () => {
   assert.equal(await fetchUsage({}), null);
-  const calls = [];
+  const calls = [], bodies = [];
   const fetcher = async (url, opt) => {
     calls.push(url);
     if (url.endsWith('/graphql')) {
+      bodies.push(JSON.parse(opt.body));
       return new Response(JSON.stringify({ data: { viewer: { accounts: [{
         d1: [{ sum: { rowsRead: 10, rowsWritten: 5 }, dimensions: { date: '2026-12-25', databaseId: 'u1' } }, { sum: { rowsRead: 1, rowsWritten: 1 }, dimensions: { date: '2026-12-25', databaseId: 'gone' } }],
         w: [{ sum: { requests: 7, errors: 0, cpuTimeUs: 12000 }, dimensions: { date: '2026-12-25', scriptName: 'w-a' } }, { sum: { requests: 1, errors: 0 }, dimensions: { date: '2026-12-25', scriptName: '__unknown__' } }],
@@ -70,7 +71,10 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
     return new Response(JSON.stringify({ result: [{ uuid: 'u1', name: 'db-a', file_size: 1234 }, { uuid: 'u2', name: 'bad name<>', file_size: 1 }] }));
   };
   const u = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher });
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
+  // Summen for kontoen spørres for seg fra periodestart: over 31 dager gir Analytics bare et utvalg
+  const tot = bodies.find((b) => b.query.includes('d1t:') && !b.query.includes('databaseId'));
+  assert.equal(tot.variables.s, billingPeriod(now, u.billing.start_day).start);
   assert.deepEqual(u.access, { seats: 1 });
   assert.ok(!JSON.stringify(u).includes('example.invalid'));
   assert.equal(u.workers['w-a'].cpu_ms['2026-12-25'], 12);
