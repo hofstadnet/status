@@ -352,6 +352,14 @@ Workeren publiseres og planen i `infra/` kjøres bare når siste endring i `work
 pull request (jobben `origin`). Upptime-appen kan skrive rett til `main`, men det den skriver, publiseres aldri.
 `build` kjører på alle pull requests og er en påkrevd sjekk.
 
+Etter hver publisering kontrolleres det at den nye versjonen kjører (`wrangler deployments status`), at røyktesten går
+(`/status.json` gir et sammendrag, forsiden svarer, `/api/` er stengt uten innlogging), og at den første faste
+kjøringen i den nye versjonen går uten unntak og innenfor grensene for CPU og minne (`scripts/watch-version.mjs`, som
+følger versjonen med `wrangler tail` i høyst 6½ minutt og bare skriver antall til loggen). Feiler noe av dette, settes
+Workeren tilbake til versjonen fra før, og jobben blir rød. Databasen endres ikke: skjemaet utvides bare (`addColumn`),
+så den forrige versjonen virker mot det. Kan ikke `wrangler tail` startes, gir kontrollen en advarsel og setter ikke
+noe tilbake. Første publisering har ingen versjon å gå tilbake til.
+
 1. Oppsett én gang: `powershell -ExecutionPolicy Bypass -File worker\scripts\setup.ps1` (se
    [infra/README.md](infra/README.md)). `STATUS_HOSTNAME` settes til `status.hofstad.net`. Godkjenn apply i Actions →
    Worker infrastructure; da publiseres siden.

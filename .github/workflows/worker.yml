@@ -8,10 +8,13 @@ name: Worker
 #    Workeren tar STATUS_HOSTNAME som eget domene. Med repovariabelen STATUS_LIVE=false publiseres den bare på
 #    workers.dev, uten domene (før byttet og for å gå tilbake, se worker/README.md). Avansert er lukket der også:
 #    Workeren krever JWT fra Access selv.
+#    Etter publiseringen: den nye versjonen kjører, røyktesten og den første faste kjøringen i den nye versjonen
+#    (worker/scripts/watch-version.mjs). Feiler noe av det, går Workeren tilbake til versjonen fra før.
 #  - origin: repoet har en app som kan skrive rett til main (Upptime). Før publiseringen sjekkes det at siste endring i
 #    worker/ og .github/ kom fra en sammenslått pull request, så en direkte push aldri blir publisert.
 #  - crosscheck: etter publiseringen sjekker skriptet i hofstadnet/operations at sidene virker sammen (forsidene,
-#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake.
+#    /api/ lukket, statussiden har ferske rapporter, lenkene). Ingen hemmeligheter. Feil her setter ikke noe tilbake:
+#    det gjør kontrollen i deploy.
 # Bare deploy har hemmeligheter. Miljøet tillater bare main, så ingen branch eller pull request får tokenet.
 
 # build kjører på alle pull requests, fordi den er en påkrevd sjekk (github.json i hofstadnet/operations). En sjekk som
@@ -111,7 +114,7 @@ jobs:
       ${{ vars.DEPLOY_PAUSED != 'true' && vars.STATUS_HOSTNAME != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
         github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: production
     concurrency:
       group: worker-deploy
@@ -181,6 +184,20 @@ jobs:
           node -e 'const f=process.argv[1],fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/^[ \t]*"routes": \[[^\]]*\],?[^\n]*\n/m,""))' wrangler.jsonc
           if grep -q '"routes"' wrangler.jsonc; then echo "::error::Fikk ikke tatt bort adressen i wrangler.jsonc"; exit 1; fi
 
+      # Versjonen som kjører nå, så kontrollen etter publiseringen kan gå tilbake til den
+      - id: before
+        name: Versjonen før
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          v=$(npx wrangler deployments status --json | sed -n '/^{/,$p' | jq -r '[.versions[] | select(.percentage == 100) | .version_id][0] // empty') || v=""
+          if ! [[ "$v" =~ ^[0-9a-f-]{36}$ ]]; then v=""; echo "::warning::Fant ikke versjonen som kjører nå, så kontrollen kan ikke gå tilbake."; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Kjører nå: ${v:-ukjent}"
+
       # Hemmelighetene legges inn i samme versjon som koden, fra miljøet hver gang. De sendes på stdin, aldri som
       # argumenter eller filer, og skrives aldri til logg.
       - name: Publiser
@@ -205,9 +222,26 @@ jobs:
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.txt | head -n1 || true)
           echo "dev_url=$url" >> "$GITHUB_OUTPUT"
 
-      # Oversikten skal være åpen, og den avanserte delen skal stoppes uten innlogging (av Access på domenet, av Workeren
-      # på workers.dev).
-      - name: Røyktest
+      # Den nye versjonen skal kjøre, ikke den fra før
+      - id: active
+        name: Ny versjon kjører
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          BEFORE: ${{ steps.before.outputs.version }}
+        run: |
+          set -o pipefail
+          v=$(npx wrangler deployments status --json | sed -n '/^{/,$p' | jq -r '[.versions[] | select(.percentage == 100) | .version_id][0] // empty') || v=""
+          echo "Kjører nå: ${v:-ukjent}"
+          [[ "$v" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::Fant ikke versjonen som kjører etter publiseringen"; exit 1; }
+          if [ -n "$BEFORE" ] && [ "$v" = "$BEFORE" ]; then echo "::error::Den nye versjonen kjører ikke: fortsatt $BEFORE"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # Oversikten skal være åpen og gi et sammendrag, forsiden skal svare, og den avanserte delen skal stoppes uten
+      # innlogging (av Access på domenet, av Workeren på workers.dev).
+      - id: smoke
+        name: Røyktest
         if: steps.ids.outputs.ready == 'true'
         env:
           LIVE: ${{ vars.STATUS_LIVE }}
@@ -227,9 +261,42 @@ jobs:
           done
           echo "/status.json: $code"
           [ "$code" = 200 ] || { echo "::error::Forventet 200 fra den åpne oversikten"; exit 1; }
+          curl -s --max-time 20 "https://$HOST/status.json" | jq -e 'has("overall") and has("groups")' > /dev/null \
+            || { echo "::error::/status.json gir ikke et sammendrag (overall og groups)"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/" || true)
+          echo "Forsiden: $code"
+          [ "$code" = 200 ] || { echo "::error::Forventet 200 fra forsiden"; exit 1; }
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$HOST/api/v1/services" || true)
           echo "/api/v1/services uten innlogging: $code"
           case "$code" in 302|401|403) ;; *) echo "::error::Forventet at Access stoppet forespørselen"; exit 1 ;; esac
+
+      # Den første faste kjøringen i den nye versjonen (sjekkene hvert 5. minutt) skal gå uten unntak og innenfor
+      # grensene. wrangler tail følger bare den nye versjonen, høyst 6½ minutt, og loggen har bare antall. Kan ikke
+      # tail startes, er det en advarsel.
+      - id: watch
+        name: Kjøringene i den nye versjonen
+        if: steps.ids.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ steps.active.outputs.version }}
+        run: node scripts/watch-version.mjs --worker hofstadnet-status --version "$VERSION" --wait 390
+
+      # Feiler kontrollen, går Workeren tilbake til versjonen fra før, og jobben feiler. Databasen endres ikke:
+      # skjemaet utvides bare (addColumn i src/store.js), så den forrige versjonen virker mot det. Hemmelighetene ligger
+      # i versjonen, så den forrige versjonen har dem den hadde. Adressen er den samme.
+      - name: Tilbake ved feil
+        if: >-
+          failure() && steps.before.outputs.version != '' && steps.publish.outcome == 'success' &&
+          (steps.active.outcome == 'failure' || steps.smoke.outcome == 'failure' || steps.watch.outcome == 'failure')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ steps.before.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          npx wrangler rollback "$VERSION" --message "Kontrollen etter publisering feilet for ${SHA:0:7}" --yes
+          echo "::error::Kontrollen etter publiseringen feilet. hofstadnet-status er satt tilbake til $VERSION."
 
   # Samspillet mellom sidene etter publiseringen, uten innlogging og uten nøkler: skriptet i hofstadnet/operations
   # (scripts/crosscheck.mjs --smoke, beskrevet i docs/ecosystem.md der). Egen jobb uten miljø og hemmeligheter.
