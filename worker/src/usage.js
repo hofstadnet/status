@@ -71,10 +71,15 @@ async function graphql(token, query, variables, fetcher) {
 
 const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){
   d1: d1AnalyticsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date databaseId}}
-  d1t: d1AnalyticsAdaptiveGroups(limit:100,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date}}
   w: workersInvocationsAdaptive(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests errors cpuTimeUs}dimensions{date scriptName}}
   r2: r2StorageAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){max{payloadSize objectCount}dimensions{date bucketName}}
   ops: r2OperationsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests}dimensions{date actionType}}
+}}}`;
+
+// Summen for kontoen per dag hentes for seg, bare fra periodestart: over 31 dager gir Analytics et utvalg som kan avvike
+// 10–15 % fra det som faktureres (målt 1.1.2027: 44,7 mot 39,9 mill. skrevne rader), over en periode de eksakte tallene
+const QUERY_TOTAL = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){
+  d1t: d1AnalyticsAdaptiveGroups(limit:100,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date}}
 }}}`;
 
 /** Om databasene aldri er målt: lista over dem har ikke svart i noen måling (stale.d1 er null). */
@@ -99,6 +104,9 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
   // Faktureringsperioden: startdagen fra Cloudflare når Status har en nøkkel som kan lese den (CF_BILLING_TOKEN, bare
   // Billing Read), ellers BILLING_DAY i oppsettet. Bare dagen i måneden lagres, ikke beløp, kort eller fakturaer.
   const billing = await billingDay(env, account, fetcher);
+  const periodStart = billingPeriod(now, billing?.start_day || 1).start;
+  const total = await graphql(token, QUERY_TOTAL, { a: account, s: periodStart, e: to }, fetcher).catch(() => ({}));
+  a.d1t = total.d1t;
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
   const out = { at: now, billing, d1_total: null, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
   const listOk = Array.isArray(list?.result);

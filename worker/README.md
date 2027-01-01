@@ -164,7 +164,8 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
   Anslaget legger farten nå til resten av perioden: per database, Worker og serie siste hele døgn, eller medianen av de
   tre siste når den er lavere (`rateOf`), så engangsjobber som er ferdige, ikke ganges opp. Skriving i databaser som er
   slettet (prøvegjenoppretting), faktureres og føres under `slettede-databaser`. Lagring i R2 er snittet over perioden
-  (GB-måneder).
+  (GB-måneder). Brukt hittil i D1 er summen for kontoen per dag (`d1_total`), hentet for seg fra periodestart: over 31
+  dager gir Analytics bare et utvalg som kan avvike 10–15 % fra fakturaen.
 - **Kostnad:** øverst står konklusjonen, regnet av målingene (`outlook` i `src/cost.js`): ventet tillegg for perioden og
   påløpt så langt, hva som driver det (hvor mye som var over farten nå, altså engangshentinger, bygging og testing, og
   farten nå per døgn), en vanlig måned i drift med farten nå ved siden av denne perioden, og om neste periode holder seg
