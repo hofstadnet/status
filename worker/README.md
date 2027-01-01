@@ -93,6 +93,7 @@ kobles slik til navnene i OpenTelemetry (hofstadnet/guidelines, `observability.m
 | `size.db_bytes`, `detail.size_days[].db_bytes`         | `db.client.*` har ikke størrelse: `hofstadnet.db.size` (byte)                       |
 | `detail.jobs[]`                                        | `hofstadnet.job.*`: `id`, `state`, `last_at`, `ms` (varighet)                       |
 | `detail.events[]`                                      | logghendelser: `action` er `event.name`, `kind` `error` gir `severity_text` `ERROR` |
+| `detail.ai[]`                                          | bruk av språkmodeller: `id`, `month`, `model`, `calls`, `failed`, `in_tok`, `out_tok`, `tokens`, `cap` |
 
 Loggene fra Workeren har feltene `event.name`, `severity_text`, `service.name` og `error.type` (`src/log.js`).
 Sporing er av, fordi Cloudflare tar med IP, nettleserinfo og hele adressen i sporene.
@@ -128,6 +129,13 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
 - **Tjenestene:** tilstand, kall, mål for 28 dager, sikkerhetskopi og størrelse per tjeneste. Avansert er den ene
   inngangen til driften (også fra Admin i Konto). Kortene for Flylogg og Været lenker til det bare delen har og ikke
   sender hit (`PART_DETAIL` i `public/app.js`): hver kilde i Været, klubbdataene og revisjonsloggen i Flylogg.
+- **Henter nå** (øverst under Jobber, `src/fetching.js`, `public/fetching.js`, `fetching` i `/api/v1/services`): alt som
+  henter data, samlet. Engangshentinger (`detail.backfill`) med framdrift, det som er igjen, farten siste døgn (meldt av
+  tjenesten eller målt av Status i `bf_pace`), ferdigtid bare når farten er målt, når den faste jobben som gjør hentingen
+  (`job`) sist kjørte, og skriving per døgn når tjenesten melder rader per enhet. Faste hentinger er jobbene som
+  tjenesten merker med `fetch: true` og et kort navn (`label`), med tilstand, siste kjøring og hvor ofte. Under står
+  skrevne rader i D1 siste hele døgn per tjeneste mot det planen har med per døgn. Navnene kommer fra tjenestene og
+  nevner aldri kilder.
 - **Jobber:** alle jobbene i alle tjenestene i én tabell, de som feiler eller er forsinket først. Trykk på en jobb, så
   foldes den ut på stedet (ingen ny side): hvorfor den står som den gjør, alle tidene, faste forslag til hva som kan være
   feil ut fra kjente feiltyper (tidsavbrudd, grense nådd, nøkkel avvist, kilden nede, database, uventet format, stoppet
@@ -147,6 +155,7 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
 - **Hvorfor og feildetaljer:** et kort for en tjeneste som ikke er i orden, sier hvorfor og siden når (`src/reason.js`). Årsaken lagres med tilstanden i `report_log.reason`, og overgangene står i Logg som «Tilstand». En feil i Logg kan åpnes med «Detaljer» (`/api/v1/errors?service=&action=`, `src/errors.js`). Detaljene viser antall og andel feil fra rapporten, og fra loggene feil per time, feiltype, sted i koden, versjon og de siste feilkodene. Aldri hvem.
 - **Andre løsninger (under Kostnad):** Cloudflare, Neon og Turso regnet av fast drift ved 1, 2, 5 og 10 ganger, og hvor et bytte lønner seg (`compare` og `ALTERNATIVES` i `src/cost.js`). Fanen sier fra når prisene er over 90 dager gamle. «Hva om» skiller lagret og innkommende data, og beløpene vises også i kroner (`PRICES.nok`).
 - **Prognose (under Kostnad):** kostnaden per måned de neste tre årene ut fra fast drift, med lav og høy, og når hver grense i planen og 10 GB per D1-database nås (`src/forecast.js`, `/api/v1/forecast?extra=`). Nivået er medianen av de siste 3 dagene. Vekst regnes bare med minst 21 dager med tall for strømmer og 14 for lagring, og er kappet (høyst en dobling i året for strømmer og en tredobling for lagring), så korte hopp som en ny kopi eller en gjenopprettingstest ikke forlenges. Hentinger som tjenestene melder i `detail.backfill`, regnes med det som er igjen til de er ferdige. Farten er tjenestens egen, ellers målt av Status (`app_kv` `bf_pace`, én skriving i timen), anslått av veksten eller antatt ferdig innen en uke. En rimelighetssjekk (`check`) gjør prognosen usikker når kostnaden om ett år er mange ganger fast drift, eller når en henting ikke forklarer skrivingen i databasen sin. Da tegnes ikke grafen, og siden sier når prognosen kommer. Fanen viser svaret øverst i kroner, bruken mot grensene som søyler, og detaljene foldet sammen. Egen vekst i prosent per år kan legges oppå. Størrelsen på hver database lagres én gang i døgnet (`app_kv` `d1_hist`, 400 dager).
+- **Kostnad for KI (under Kostnad):** hva språkmodellene har kostet denne og forrige måned per funksjon («Spør om turene» i Flylogg, «Dagen forklart» og kamerabildene i Været), regnet ut av `detail.ai` i rapportene med listeprisene i `AI_PRICES` (`src/aicost.js`, med dato og kilde), og et anslag for måneden av farten hittil, kappet av taket i tjenestene. Tokens som ikke er delt i inn og ut (eldre rader), regnes som inn, og summen merkes omtrentlig. Det er ikke fakturaen og ikke saldoen, og annen bruk på samme konto er ikke med. Status bruker ingen nøkkel hos leverandøren: varsel om forbruk og utgiftsgrense settes i Console. Kreditten som er med hver måned (for eksempel i et abonnement), står i `app_kv` `ai_credit` (`{"usd": 100}`), ikke i koden. Med den viser fanen brukt og anslag mot kreditten og hva som kommer i tillegg over den, som Cloudflare mot planen. Anslaget vises først etter tre dager. Annen bruk av samme kreditt er ikke med.
 - **Faktureringsperioden:** bruk, kostnad og anslag regnes for perioden hos Cloudflare, ikke kalendermåneden (22. til
   21. for kontoen, `BILLING_DAY` i `wrangler.jsonc`). Med hemmeligheten `CF_BILLING_TOKEN` (en nøkkel med bare
   «Billing Read», GitHub-hemmelighet i miljøet `production`, lagt inn av publiseringen) hentes startdagen fra Cloudflare
@@ -251,7 +260,7 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
     Cloudflare mot 10 GB gratis): alarm ved 70, 85 og 95 % av det som er brukt (ikke anslaget), månedskvotene én gang per
     nivå og måned, lagring én gang per nivå til bruken har vært 5 prosentpoeng under. Det planen har med, der det over
     bare koster (alt med pris i `src/cost.js`: R2, CPU-tid, kall, rader, logger): én beskjed til orientering (`calm`,
-    «Kostnad») når bruken eller anslaget for måneden går over, med ventet ekstra kostnad i måneden i USD og kroner.
+    «Kostnad», foreløpig bare i Avansert og Varsler, ikke på e-post, til anslaget er kontrollert mot faktureringen) når bruken eller anslaget for måneden går over, med ventet ekstra kostnad i måneden i USD og kroner.
     1.1.2027 kom R2-lagringen på 125 % som en alarm, selv om det over kostet noen øre. Og én beskjed når anslaget for
     måneden passerer budsjettet (`BUDGET_USD`). Og at bruken ikke er hentet på 6 timer, så kvotene ikke kan passes på.
   - E-post til eieren (samme mottaker og avsender som under Det som utløper): med en gang noe nytt har vart ventetiden,

@@ -4,6 +4,7 @@ import { addFigShare } from './snapshare.js';
 import { jobWhy, jobHints, everyText } from './jobwhy.js';
 import { appTarget } from './toapp.js';
 import { ago } from './ago.js';
+import { fetchingPanel } from './fetching.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -1464,6 +1465,46 @@ function table(head, rows) {
   return w;
 }
 
+// KI-kostnaden (src/aicost.js): regnet ut av kallene og tokenene tjenestene selv teller, med listeprisene. Ikke
+// fakturaen, og ikke saldoen: de står bare i Console hos leverandøren, som også sender varselet når bruken nærmer seg.
+const kr2 = (v, nok) => (v == null ? '–' : nok ? `${nf(2).format(v * nok.rate)} kr` : `${nf(4).format(v)} USD`);
+function aiCostPanel(a) {
+  const w = el('div', 'cost');
+  if (!a) { w.append(emptyNote('Ingen KI-bruk meldt ennå. Flylogg og Været melder den med rapporten hvert 5. minutt.')); return w; }
+  const nok = a.nok || null;
+  const inc = a.included;
+  const over = inc && (inc.extra_used > 0 || inc.extra_projected > 0);
+  const card = el('article', `card hn-card lvl-${over ? 'degraded' : 'up'}`);
+  const pctOf = (v) => `${nf(v < 0.1 ? 1 : 0).format(v * 100)} %`;
+  card.append(el('p', 'answer', inc
+    ? (over ? `Over kreditten: ca. ${kr2(inc.extra_projected ?? inc.extra_used, nok)} ekstra denne måneden.`
+      : `Innenfor kreditten på ${nf(0).format(inc.usd)} USD i måneden. Ingen ekstra kostnad.`)
+    : `Ca. ${kr2(a.projected, nok)} denne måneden`));
+  const dl = el('dl', 'figs');
+  dl.append(fig('Brukt hittil i måneden', `${kr2(a.used, nok)}${inc ? ` (${pctOf(inc.share_used)} av kreditten)` : ''}`),
+    fig('Anslag for måneden', inc && !inc.sure ? 'for tidlig, under tre dager med tall' : `${kr2(a.projected, nok)}${inc ? ` (${pctOf(inc.share_projected)})` : ''}`),
+    ...(inc ? [fig('Med i abonnementet', `${nf(0).format(inc.usd)} USD i måneden`)] : []),
+    fig('Forrige måned', kr2(a.prev_used, nok)), fig('Høyst, med taket i tjenestene', a.cap_usd ? kr2(a.cap_usd, nok) : '–'));
+  card.append(dl);
+  if (inc) card.append(el('p', 'quiet', 'Annen bruk av samme kreditt (for eksempel i Console eller andre verktøy) er ikke med her. Saldoen står i Console.'));
+  if (a.approx) card.append(el('p', 'quiet', 'Omtrentlig: noen eldre kall er ikke delt i inn og ut, og er regnet som inn. Det faktiske kan være litt høyere.'));
+  if (a.unpriced?.length) card.append(el('p', 'health', `Mangler pris for ${a.unpriced.join(', ')}. Legg den inn i AI_PRICES i src/aicost.js.`));
+  if (a.prices_stale) card.append(el('p', 'health', `Prisene er ${a.prices_age_days} dager gamle (hentet ${a.prices_fetched}). Sjekk prislisten og oppdater AI_PRICES i src/aicost.js.`));
+  const month = (m) => { const [y, mo] = m.split('-'); return `${['jan.', 'feb.', 'mars', 'april', 'mai', 'juni', 'juli', 'aug.', 'sep.', 'okt.', 'nov.', 'des.'][Number(mo) - 1]} ${y}`; };
+  card.append(table([['Funksjon'], ['Måned'], ['Kall', 'num'], ['Tokens inn / ut', 'num wide'], ['Kostnad', 'num']],
+    a.items.map((x) => [{ text: x.label }, { text: month(x.month) },
+      { text: `${nf(0).format(x.calls)}${x.cap != null && x.month === a.month ? ` av ${nf(0).format(x.cap)}` : ''}${x.failed ? ` (${x.failed} feilet)` : ''}`, cls: 'num' },
+      { text: `${countText(x.in_tok + x.tokens)} / ${countText(x.out_tok)}`, cls: 'num wide' }, { text: kr2(x.usd, nok), cls: 'num' }])));
+  const link = el('a', null, 'Cost i Console');
+  link.href = 'https://platform.claude.com/spending/cost';
+  link.rel = 'noopener';
+  const p = el('p', 'quiet', `Regnet ut av det Flylogg og Været teller, med listeprisene hentet ${a.prices_fetched.split('-').reverse().join('.')}, ikke fakturaen. Annen bruk på samme konto er ikke med. Den faktiske kostnaden står under `);
+  p.append(link, document.createTextNode(`, og varselet når bruken nærmer seg grensen kommer derfra.${nok ? ` Kronene bruker ${nok.source}s kurs ${nf(2).format(nok.rate)} kr per USD.` : ''}`));
+  card.append(p);
+  w.append(card);
+  return w;
+}
+
 function serviceCard(s) {
   const r = s.report;
   const card = el('article', `card hn-card lvl-${s.shown === 'ok' ? 'up' : s.shown}`);
@@ -1558,6 +1599,7 @@ async function showAdvanced() {
     $('#services').replaceChildren(...live.map(serviceCard));
     $('#waiting').textContent = waiting.length ? `Venter på første rapport fra ${waiting.join(', ')}.` : '';
     $('#alarms').replaceChildren(alarmsPanel(s.alarms));
+    $('#fetching').replaceChildren(fetchingPanel(s.fetching, { el, table, badge, svcName, emptyNote }));
     $('#jobs').replaceChildren(jobsTable(live, s.alarms?.items));
     $('#graphs').replaceChildren(probeCharts(s.probes), ...live.map(serviceCharts));
     const siteName = Object.fromEntries((s.probes || []).map((p) => [p.slug, p.name]));
@@ -1567,6 +1609,7 @@ async function showAdvanced() {
     const [costBox, costMore] = [].concat(costPanel(s.cost, s.usage_missing));
     $('#cost').replaceChildren(costBox);
     $('#cost-more').replaceChildren(...(costMore ? [costMore] : []));
+    $('#ai-cost').replaceChildren(aiCostPanel(s.ai_cost));
     // Et skjema som er åpent, skal ikke viskes ut når siden oppdaterer seg hvert minutt
     lastExpiry = s.expiry;
     if (!$('#expiry .expiry-form')) $('#expiry').replaceChildren(expiryPanel(s.expiry));
