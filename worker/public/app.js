@@ -600,7 +600,7 @@ function costCell(c) {
   if (!c) return el('span', 'bar-cost none');
   const v = c.cost_projected || 0;
   if (!(v > 0)) return el('span', 'bar-cost', 'Med i planen');
-  return el('span', 'bar-cost over', NOK && v * NOK.rate < 1 ? 'under 1 kr' : `+${usd(v)}`);
+  return el('span', 'bar-cost over', NOK && v * NOK.rate < 1 ? 'ca. under 1 kr' : `ca. +${usd(v)}`);
 }
 
 function usagePanel(u, missing, cost) {
@@ -616,7 +616,11 @@ function usagePanel(u, missing, cost) {
   // Svaret og søylene står i et kort, som kostnaden over; tabellene under er foldet sammen
   const card = el('article', 'card hn-card usage-card');
   box.append(card);
-  if (top) card.append(el('p', 'lead-line', `Nærmest grensen: ${top.label.charAt(0).toLowerCase() + top.label.slice(1)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? 'ved månedsslutt' : 'nå'}.`));
+  // «CPU-tid» beholder store bokstaver: bare et ord med liten andre bokstav får liten forbokstav
+  const lower = (t) => (/^.[a-zæøå]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+  const per = u.period ? `perioden ${dm(u.period.start)}–${dm(u.period.end)}` : 'perioden';
+  if (top) card.append(el('p', 'lead-line', `Nærmest grensen: ${lower(top.label)} med ${pct(shareOf(top) * 100, 0)} ${top.per === 'month' ? `ventet ved slutten av ${per}` : 'nå'}.`));
+  card.append(el('p', 'quiet', `Prosent og kroner er anslag for slutten av ${per} (${u.month_days_left} dager igjen), ikke det som er brukt. Brukt hittil står foran anslaget. Påløpt tillegg så langt: ${cost?.outlook ? usd(cost.outlook.extra_used) : '–'}.`));
   // Søylene: én linje per grense, med anslaget ved månedsslutt (eller det som ligger lagret nå) mot det planen har med
   const bars = el('ul', 'bars');
   for (const it of [...u.items].sort((a, b) => shareOf(b) - shareOf(a))) {
@@ -624,11 +628,11 @@ function usagePanel(u, missing, cost) {
     const track = el('span', 'bar-track');
     track.append(meter(it.used / it.limit, it.projected == null ? null : it.projected / it.limit));
     li.append(el('span', 'bar-label', it.label), track, el('span', 'bar-pct', pct(shareOf(it) * 100, 0)),
-      el('span', 'bar-num', `${fmt(it, it.projected ?? it.used)} av ${fmt(it, it.limit)}`), costCell(costFor(it.id)));
+      el('span', 'bar-num', it.projected == null ? `${fmt(it, it.used)} av ${fmt(it, it.limit)}` : `brukt ${fmt(it, it.used)}, anslag ${fmt(it, it.projected)} av ${fmt(it, it.limit)}`), costCell(costFor(it.id)));
     bars.append(li);
   }
   card.append(bars);
-  card.append(el('p', 'quiet', `Mengden er anslaget ved månedsslutt for det som telles per måned, og det som ligger lagret nå for lagring. Kostnaden er det som kommer i tillegg til planen for den mengden. Hentet ${when(u.at)}.`));
+  card.append(el('p', 'quiet', `Søylen: mørk del er brukt hittil, lys del anslaget ved periodeslutt. Lagring i R2 er snittet over perioden (GB-måneder), D1 det som ligger nå. Kronene er det anslaget koster i tillegg til planen. Hentet ${when(u.at)}.`));
   let last = null;
   const all = [];
   const rows = u.items.map((it) => {
@@ -644,8 +648,8 @@ function usagePanel(u, missing, cost) {
       { text: fmt(it, it.limit), cls: 'num' }, { node: badge(lvl, true, pct((shareProj ?? shareUsed) * 100, 0)) }, { text: note, cls: 'm-hide' }];
   });
   // På mobil vises bare grensen, det planen har med og andelen (av anslaget), så andelen ikke havner utenfor skjermen
-  all.push(table([['Tjeneste', 'm-hide'], ['Grense'], ['Brukt og anslått', 'm-hide'], ['Brukt hittil', 'num m-hide'], ['Anslag ved månedsslutt', 'num m-hide'], ['Med i planen', 'num'], ['Andel'], ['Merknad', 'm-hide']], rows));
-  all.push(el('p', 'quiet', `Anslaget legger snittet for de siste 7 dagene til resten av måneden (${u.month_days_left} dager igjen). Faktureringen følger abonnementsdatoen, så det er omtrentlig.`));
+  all.push(table([['Tjeneste', 'm-hide'], ['Grense'], ['Brukt og anslått', 'm-hide'], ['Brukt hittil', 'num m-hide'], ['Anslag ved periodeslutt', 'num m-hide'], ['Med i planen', 'num'], ['Andel'], ['Merknad', 'm-hide']], rows));
+  all.push(el('p', 'quiet', `Anslaget legger farten nå til resten av perioden (${u.month_days_left} dager igjen): for hver database og Worker siste hele døgn, eller medianen av de tre siste når den er lavere, så engangsjobber som er ferdige, ikke ganges opp. Perioden ${u.period?.from_billing ? 'er hentet fra Cloudflare' : 'følger BILLING_DAY i oppsettet'}.`));
   box.append(fold('grenser', 'Alle grensene med tall', ...all));
 
   // Det som ikke hentes automatisk: grensen, et anslag der vi har et, og hva som trengs
@@ -895,6 +899,33 @@ function comparePanel(cmp) {
   return out;
 }
 
+/** Dato som «22.12.» */
+const dm = (d) => { const [, m, day] = String(d).split('-'); return `${Number(day)}.${Number(m)}.`; };
+/** Første linje i Kostnad: ventet tillegg for perioden og påløpt så langt, eller at grunnlaget er for tynt. */
+function outlookLead(o) {
+  const when = `${dm(o.period.start)}–${dm(o.period.end)}`;
+  if (o.thin) return `Perioden ${when}: for få dager med tall til et anslag ennå. Påløpt tillegg så langt: ${usd(o.extra_used)}.`;
+  if (!(o.extra_projected > 0)) return `Ingen tillegg ventet for perioden ${when}: alt holder seg innenfor planen. Påløpt tillegg så langt: ${usd(o.extra_used)}.`;
+  return `Ventet tillegg for perioden ${when}: ca. ${usd(o.extra_projected)}. Påløpt så langt: ${usd(o.extra_used)}.`;
+}
+/** Hvorfor, og neste periode: for hver type over planen hvor mye som var engangsjobber og farten nå. */
+function outlookLines(o) {
+  if (o.thin) return [];
+  const lines = [];
+  for (const d of o.drivers.slice(0, 2)) {
+    let t = `${d.label} ventes å bli ${amountText(d.kind, d.projected)} av ${amountText(d.kind, d.included)} i planen (ca. ${usd(d.cost)}).`;
+    if (d.one_off > 0.1 * d.used) t += ` Ca. ${amountText(d.kind, d.one_off)} av det som er brukt, var over dagens nivå: engangshentinger, bygging og testing (anslått, tjenestene melder ikke hva som er hva). Det regnes ikke videre.`;
+    if (d.per_day != null) t += ` Farten nå er ca. ${amountText(d.kind, d.per_day)} i døgnet.`;
+    lines.push(t);
+  }
+  const w = o.next.d1_rows_written;
+  lines.push(o.next.extra > 0
+    ? `Neste periode med farten nå: ca. ${usd(o.next.extra)} i tillegg (${o.next.over.map((x) => /^.[a-zæøå]/.test(x.label) ? x.label.charAt(0).toLowerCase() + x.label.slice(1) : x.label).join(', ')}).`
+    : `Neste periode holder seg innenfor planen med farten nå${w ? ` (ca. ${amountText(w.kind, w.amount)} skrevne rader av ${amountText(w.kind, w.included)})` : ''}.`);
+  lines.push('En vanlig måned regnes av farten nå, som også har med hentinger, ny analyse og testing som pågår. Den er derfor et øvre anslag, og blir lavere når arbeidet er ferdig.');
+  return lines;
+}
+
 function costPanel(c, missing) {
   const w = el('div', 'cost');
   if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
@@ -902,14 +933,22 @@ function costPanel(c, missing) {
   NOK = c.nok || null;
   const b = c.budget;
   const card = el('article', `card hn-card lvl-${b.over ? 'degraded' : 'up'}`);
-  const answer = el('p', 'answer', `Ca. ${usd(c.projected)} i måneden${b.amount != null ? (b.over ? `, over budsjettet på ${usd(b.amount)}.` : `, innenfor budsjettet på ${usd(b.amount)}.`) : '.'}`);
+  const o = c.outlook;
+  // Konklusjonen først, regnet av målingene (src/cost.js outlook): tillegget i perioden, hva som driver det, og neste periode
+  const answer = el('p', 'answer', o ? outlookLead(o) : `Ca. ${usd(c.projected)} for perioden.`);
+  card.append(answer);
+  if (o) for (const line of outlookLines(o)) card.append(el('p', 'answer-sub', line));
   const ahead = el('p', 'answer-sub', 'Regner prognosen …');
-  card.append(answer, ahead);
+  card.append(ahead);
   const dl = el('dl', 'figs');
-  dl.append(fig('Hittil i måneden', usd(c.used)), fig('Anslag for måneden', usd(c.projected)),
+  // To tall side om side: denne perioden, med bygging, testing og henting, og en vanlig måned i drift med farten nå
+  if (o && !o.thin) dl.append(fig('Denne perioden (med bygging, testing og henting)', usd(o.this_period)), fig('Vanlig måned i drift', `ca. ${usd(o.normal_month)}`),
+    fig('Av tillegget nå fra arbeidet vårt (anslått)', usd(o.from_work)));
+  else dl.append(fig('Anslag for perioden', usd(c.projected)));
+  dl.append(fig('Påløpt hittil i perioden', usd(c.used)),
     fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));
   card.append(dl);
-  if (b.over) card.append(el('p', 'health', `Anslaget for måneden er over budsjettet på ${usd(b.amount)}.`));
+  if (b.over) card.append(el('p', 'health', `Anslaget for perioden er over budsjettet på ${usd(b.amount)}.`));
   // En del av tallene er fra en eldre måling eller mangler: anslaget kan være for lavt
   const old = Object.entries(c.stale || {}).map(([k, at]) => `${k === 'd1' ? 'databasene' : 'loggene'} ${at ? `er fra ${new Date(at).toLocaleString('nb-NO', { timeZone: 'Europe/Oslo' })}` : 'mangler'}`);
   if (old.length) card.append(el('p', 'health', `Usikkert: tallene for ${old.join(', og ')}, fordi Cloudflare ikke svarte. Anslaget kan være for lavt.`));
@@ -922,7 +961,7 @@ function costPanel(c, missing) {
   const rest = el('div');
 
   rest.append(el('h3', 'sub', 'Per type'));
-  rest.append(table([['Type'], ['Anslag for måneden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
+  rest.append(table([['Type'], ['Anslag for perioden', 'num'], ['Med i planen', 'num wide'], ['Andel', 'num'], ['Kostnad', 'num']],
     c.items.map((x) => [{ text: x.label }, { text: amountText(x.kind, x.projected_amount), cls: 'num' }, { text: amountText(x.kind, x.included), cls: 'num wide' },
       { node: badge(shareLevel(x.share), true, pct(x.share == null ? null : x.share * 100, 0)) }, { text: usd(x.cost_projected), cls: 'num' }])));
   if (c.logs_missing) rest.append(el('p', 'quiet', 'Loggene mangler i tallene (Workers Observability svarte ikke).'));

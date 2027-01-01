@@ -75,7 +75,11 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
   assert.ok(!JSON.stringify(u).includes('example.invalid'));
   assert.equal(u.workers['w-a'].cpu_ms['2026-12-25'], 12);
   assert.deepEqual(u.logs['w-a'], { events: { '2026-12-25': 4 }, bytes: { '2026-12-25': 1000 } });
-  assert.deepEqual(Object.keys(u.d1), ['db-a']);
+  // Skrivingen i en slettet database faktureres også, og føres samlet uten id
+  assert.deepEqual(Object.keys(u.d1), ['db-a', 'slettede-databaser']);
+  assert.equal(u.d1['slettede-databaser'].written['2026-12-25'], 1);
+  assert.ok(!JSON.stringify(u).includes('gone'));
+  assert.deepEqual(u.billing, { start_day: 1, from_billing: false });
   assert.equal(u.d1['db-a'].written['2026-12-25'], 5);
   assert.deepEqual(Object.keys(u.workers), ['w-a']);
   assert.equal(u.r2ops.a['2026-12-25'], 3);
@@ -105,10 +109,10 @@ test('fetchUsage henter bare tall og egne navn, og gjør ingenting uten token', 
   const x3 = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now: now + 72e5, fetcher, prev: x2 });
   assert.equal(x3.stale, undefined);
   assert.ok(saturation(x3, now + 72e5).items.some((i) => i.id === 'd1_storage'));
-  // En vellykket, tom liste er null i forbruk, og ikke usikker
+  // En vellykket, tom liste er ikke usikker: skrivingen som finnes, føres som slettede databaser
   const empty = async (url, opt) => (url.includes('/d1/database') ? new Response(JSON.stringify({ result: [] })) : fetcher(url, opt));
   const y = await fetchUsage({ CF_ANALYTICS_TOKEN: 't', CF_ACCOUNT_ID: 'acc' }, { now, fetcher: empty });
-  assert.deepEqual([y.d1, y.stale], [{}, undefined]);
+  assert.deepEqual([Object.keys(y.d1), y.stale], [['slettede-databaser'], undefined]);
 });
 
 test('fetchUsage spør om høyst 31 dager, som Analytics tillater', async () => {
@@ -165,4 +169,13 @@ test('lagringen i R2 tar med bøtter uten tall den siste dagen', () => {
   assert.equal(sumAt([a, b, gammel], '2026-12-28'), 11.2e9);
   assert.equal(sumAt([a, b], '2026-12-26'), 1e9);
   assert.equal(sumAt([gammel], '2026-12-28'), null);
+});
+
+test('billingDay: startdagen fra Cloudflare med nøkkelen, ellers fra oppsettet', async () => {
+  const { billingDay } = await import('../../src/usage.js');
+  assert.deepEqual(await billingDay({ BILLING_DAY: '22' }, 'acc'), { start_day: 22, from_billing: false });
+  const ok = async () => new Response(JSON.stringify({ result: { subscriptions: [{ billing_cycle_anchor_timestamp: '2026-12-22T09:14:00Z' }, { billing_cycle_anchor_timestamp: '2020-01-01T00:00:00Z', end_timestamp: '2021-01-01T00:00:00Z' }] } }));
+  assert.deepEqual(await billingDay({ BILLING_DAY: '1', CF_BILLING_TOKEN: 't' }, 'acc', ok), { start_day: 22, from_billing: true });
+  const no = async () => new Response('nei', { status: 403 });
+  assert.deepEqual(await billingDay({ BILLING_DAY: '22', CF_BILLING_TOKEN: 't' }, 'acc', no), { start_day: 22, from_billing: false });
 });
