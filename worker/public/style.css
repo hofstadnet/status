@@ -500,6 +500,10 @@ tr.job-more-row > td { background: var(--surface); padding: 0 10px 16px; }
 .snap-inline { clear: both; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--r); }
 .snapping .chart button, .snapping .ark-fig button, .snapping .chart details { visibility: hidden; }
 
+/* «Prøv igjen» etter feil som et nytt forsøk kan rette (retryNote i app.js), som knappene ellers på siden */
+.btn.retry { min-height: 36px; margin-left: 4px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); color: var(--link); padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.btn.retry:hover { border-color: var(--link); }
+
 /* Alarmene øverst under Jobber (public/app.js, alarmsPanel) */
 .alarms { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .alarms .alarm { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule); }

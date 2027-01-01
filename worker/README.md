@@ -303,6 +303,13 @@ Svarer ikke Konto, gir `src/konto.js` tomme filer. Da står det gamle toppfeltet
 `style.css` gjelder (de står i `:where()`, så `tokens.css` alltid vinner når den er lastet). status.hofstad.net virker
 altså som før når Konto eller den samlede siden er nede. Konto og Logg ut står i bunnteksten for innloggede.
 
+### Like funksjoner
+
+Som i de andre delene (reglene i `docs/like-funksjoner.md` i account): feil som et nytt forsøk kan rette, har teksten og
+knappen «Prøv igjen» (`retryNote` i `public/app.js`, ikke ved 401/403), tomme lister er én setning i `.hn-empty` fra
+fellespakken, og «hvor lenge siden» er «nå nettopp», «for 12 min siden», «for 5 t siden» og så datoen
+(`public/ago.js`, samme tilfeller som `Format.ago` i Flylogg).
+
 ### Meny, kort og søk til den samlede siden
 
 `/api/produkt/v1/meny`, `kort` og `sok?q=` (`src/produkt.js`) følger kontrakten i
