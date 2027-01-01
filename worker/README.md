@@ -363,7 +363,7 @@ i kontrakten.
 ## Del som bilde
 
 Grafene og arkitekturtegningene har «Del» øverst til høyre: figuren (graf, forklaring og tekst, uten knapper) som PNG,
-med tittel og tiden bildet ble laget. Valgene er Kopier bilde (utklippstavlen, uten å lagre det), Del … (delemenyen på
+med tiden bildet ble laget i en smal linje under (tittelen bare når figuren ikke har sin egen, og ingen adresse). Valgene er Kopier bilde (utklippstavlen, uten å lagre det), Del … (delemenyen på
 telefonen) og Last ned. Tegningen og knappene kommer fra fellespakken i Konto (`konto/shell/v1/share.js`, samme kode som
 Flylogg og Været) gjennom `public/snapshare.js`; svarer ikke Konto, vises ingen knapp. SVG-en blir bilde gjennom en
 blob-adresse, derfor `img-src 'self' blob:` i `public/_headers`. Bildet lages i nettleseren, og ingenting sendes til
