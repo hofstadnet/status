@@ -19,17 +19,18 @@ test('tjenesten leses av navnet', () => {
 });
 
 test('anslag for måneden, fordelt på tjeneste, med planen trukket fra', () => {
-  // 3 mill. skrevne rader per dag i wx og 1 mill. i flights: 4 mill. × 31 = 124 mill., 74 mill. over planen
+  // 3 mill. skrevne rader per dag i wx og 1 mill. i flights. Dagens tall er med som et helt døgn, og resten av i dag
+  // (en halv dag) legges til: 4 mill. × 31,5 = 126 mill., 76 mill. over planen
   const usage = { at: now, d1: { wx: { bytes: 4e9, written: per(3e6), read: per(1e6) }, flights: { bytes: 2e9, written: per(1e6), read: {} } },
     workers: { wx: { requests: per(1000), cpu_ms: per(1000) } }, r2: {}, r2ops: { a: {}, b: {} }, logs: { wx: { events: {}, bytes: per(1e6) } } };
   const c = costs(usage, { now, budget: 50 });
   const w = c.items.find((x) => x.id === 'd1_rows_written');
-  assert.equal(w.projected_amount, 124e6);
-  assert.equal(w.cost_projected, 74);
-  assert.deepEqual(w.by, { wx: 55.5, flights: 18.5 });
+  assert.equal(w.projected_amount, 126e6);
+  assert.equal(w.cost_projected, 76);
+  assert.deepEqual(w.by, { wx: 57, flights: 19 });
   assert.equal(c.items.find((x) => x.id === 'd1_storage').cost_projected, 0.75);
-  assert.equal(c.projected, PRICES.base + 74 + 0.75);
-  assert.equal(c.by_service.wx, 55.5 + 0.5);
+  assert.equal(c.projected, PRICES.base + 76 + 0.75);
+  assert.equal(c.by_service.wx, 57 + 0.5);
   assert.equal(c.budget.over, true);
   assert.equal(c.estimate, true);
   // Hva om: dobbelt så mye gir mer enn dobbelt kostnad over planen
@@ -108,4 +109,30 @@ test('sammenligningen med andre løsninger følger formlene og finner hvor et by
 test('databaser med få dager med tall merkes, så fast drift ikke leses som sikker', () => {
   const usage = { at: now, d1: { ny: { bytes: 0, written: { [day(1)]: 3e6, [day(2)]: 3e6 }, read: {} }, gammel: { bytes: 0, written: per(1e6), read: {} } }, workers: {}, r2: {}, r2ops: null, logs: {} };
   assert.deepEqual(costs(usage, { now }).steady_month.short, [{ name: 'ny', days: 2 }]);
+});
+
+test('faktureringsperioden og farten nå: engangsjobber ganges ikke opp, og konklusjonen sier det', async () => {
+  const { billingPeriod } = await import('../../src/usage.js');
+  const at = Date.parse('2027-01-01T11:00:00Z');
+  const p = billingPeriod(at, 22);
+  assert.deepEqual([p.start, p.end, p.days.length, p.left, p.length], ['2026-12-22', '2027-01-21', 11, 20, 31]);
+  assert.deepEqual([billingPeriod(Date.parse('2027-01-22T01:00:00Z'), 22).start, billingPeriod(at, 1).start], ['2027-01-22', '2027-01-01']);
+  // Fast drift 1 mill. i døgnet, og to dager med engangsjobber på 10 mill. tidlig i perioden
+  const d = (s) => new Date(Date.parse(s)).toISOString().slice(0, 10);
+  const written = {};
+  for (let t = Date.parse('2026-12-01'); t <= at; t += 864e5) written[d(new Date(t).toISOString())] = 1e6;
+  written['2026-12-24'] = 11e6; written['2026-12-25'] = 11e6;
+  const usage = { at, billing: { start_day: 22 }, d1: { wx: { bytes: 1e9, written, read: {} } }, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: {} };
+  const c = costs(usage, { now: at });
+  const w = c.items.find((x) => x.id === 'd1_rows_written');
+  // 11 dager hittil (31 mill.) og 20,54 dager igjen med 1 mill.: ca. 51,5 mill.
+  assert.ok(w.projected_amount > 51e6 && w.projected_amount < 52e6, String(w.projected_amount));
+  const o = c.outlook;
+  assert.deepEqual([o.period.start, o.period.end, o.thin], ['2026-12-22', '2027-01-21', false]);
+  assert.equal(o.drivers[0].id, 'd1_rows_written');
+  assert.equal(o.drivers[0].one_off, 20e6);
+  assert.equal(o.drivers[0].per_day, 1e6);
+  assert.equal(o.next.extra, 0);
+  // Få dager med tall: for tynt til et anslag
+  assert.equal(costs({ ...usage, d1: { wx: { bytes: 1, written: { '2027-01-01': 5 }, read: {} } } }, { now: at }).outlook.thin, true);
 });

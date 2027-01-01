@@ -147,17 +147,31 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
 - **Hvorfor og feildetaljer:** et kort for en tjeneste som ikke er i orden, sier hvorfor og siden når (`src/reason.js`). Årsaken lagres med tilstanden i `report_log.reason`, og overgangene står i Logg som «Tilstand». En feil i Logg kan åpnes med «Detaljer» (`/api/v1/errors?service=&action=`, `src/errors.js`). Detaljene viser antall og andel feil fra rapporten, og fra loggene feil per time, feiltype, sted i koden, versjon og de siste feilkodene. Aldri hvem.
 - **Andre løsninger (under Kostnad):** Cloudflare, Neon og Turso regnet av fast drift ved 1, 2, 5 og 10 ganger, og hvor et bytte lønner seg (`compare` og `ALTERNATIVES` i `src/cost.js`). Fanen sier fra når prisene er over 90 dager gamle. «Hva om» skiller lagret og innkommende data, og beløpene vises også i kroner (`PRICES.nok`).
 - **Prognose (under Kostnad):** kostnaden per måned de neste tre årene ut fra fast drift, med lav og høy, og når hver grense i planen og 10 GB per D1-database nås (`src/forecast.js`, `/api/v1/forecast?extra=`). Nivået er medianen av de siste 3 dagene. Vekst regnes bare med minst 21 dager med tall for strømmer og 14 for lagring, og er kappet (høyst en dobling i året for strømmer og en tredobling for lagring), så korte hopp som en ny kopi eller en gjenopprettingstest ikke forlenges. Hentinger som tjenestene melder i `detail.backfill`, regnes med det som er igjen til de er ferdige. Farten er tjenestens egen, ellers målt av Status (`app_kv` `bf_pace`, én skriving i timen), anslått av veksten eller antatt ferdig innen en uke. En rimelighetssjekk (`check`) gjør prognosen usikker når kostnaden om ett år er mange ganger fast drift, eller når en henting ikke forklarer skrivingen i databasen sin. Da tegnes ikke grafen, og siden sier når prognosen kommer. Fanen viser svaret øverst i kroner, bruken mot grensene som søyler, og detaljene foldet sammen. Egen vekst i prosent per år kan legges oppå. Størrelsen på hver database lagres én gang i døgnet (`app_kv` `d1_hist`, 400 dager).
-- **Kostnad:** skrevne rader vises også delt i fast drift (medianen siste 14 dager) og engangsjobber. Beregnet kostnad hittil i måneden og anslag for hele måneden (`src/cost.js`), per type (Workers kall
+- **Faktureringsperioden:** bruk, kostnad og anslag regnes for perioden hos Cloudflare, ikke kalendermåneden (22. til
+  21. for kontoen, `BILLING_DAY` i `wrangler.jsonc`). Med hemmeligheten `CF_BILLING_TOKEN` (en nøkkel med bare
+  «Billing Read», GitHub-hemmelighet i miljøet `production`, lagt inn av publiseringen) hentes startdagen fra Cloudflare
+  (`billable-usage/info`). Bare dagen lagres, ikke beløp eller fakturaer. Nøkkelen lages for hånd av eieren: fornyeren
+  gir aldri rettigheter til fakturering (`src/spec.js` i token-rotator).
+  Anslaget legger farten nå til resten av perioden: per database, Worker og serie siste hele døgn, eller medianen av de
+  tre siste når den er lavere (`rateOf`), så engangsjobber som er ferdige, ikke ganges opp. Skriving i databaser som er
+  slettet (prøvegjenoppretting), faktureres og føres under `slettede-databaser`. Lagring i R2 er snittet over perioden
+  (GB-måneder).
+- **Kostnad:** øverst står konklusjonen, regnet av målingene (`outlook` i `src/cost.js`): ventet tillegg for perioden og
+  påløpt så langt, hva som driver det (hvor mye som var over farten nå, altså engangshentinger, bygging og testing, og
+  farten nå per døgn), en vanlig måned i drift med farten nå ved siden av denne perioden, og om neste periode holder seg
+  innenfor planen. Med under tre dager med tall står det at grunnlaget er for tynt. Skillet mellom vanlig drift og
+  arbeidet vårt er anslått: tjenestene melder ikke hva som er hva. Skrevne rader vises også delt i fast drift (medianen
+  siste 14 dager) og engangsjobber. Beregnet kostnad hittil i perioden og anslag for hele perioden (`src/cost.js`), per type (Workers kall
   og CPU-tid, D1 lest, skrevet og lagret, R2, logger) og per tjeneste, med det planen har med trukket fra. Prisene står
   bare i `PRICES` med datoen de ble hentet, og må rettes der når Cloudflare endrer dem. Det er et anslag av
   listeprisene, ikke fakturaen. «Hva om» viser kostnaden med 2, 5 og 10 ganger så mye bruk og hvilke grenser som da
   passeres. Budsjettet står i `BUDGET_USD` i `wrangler.jsonc`, og når anslaget passerer det, varsler fanen og loggen
   (`hofstadnet.cost.budget`). Tallene kommer fra samme henting som Metning, pluss CPU-tid og loggmengde
   (Workers Observability), uten nye skrivinger.
-- **Bruk mot grensene** (fanen Bruk og kostnad): bruken per tjeneste mot grensen, med tall, prosent og kostnaden i kroner ved månedsslutt («Med i planen» eller det som kommer i tillegg). Lagring i R2 summerer siste kjente tall per bøtte (høyst 7 dager gammelt), fordi Cloudflare ikke melder hver bøtte hver dag. Hos Cloudflare er
+- **Bruk mot grensene** (fanen Bruk og kostnad): bruken per tjeneste mot grensen, med brukt hittil, anslag, prosent og kostnaden i kroner ved periodeslutt («Med i planen» eller det som kommer i tillegg). Prosent og kroner er anslag, og teksten sier det. Lagring i R2 summerer siste kjente tall per bøtte (høyst 7 dager gammelt), fordi Cloudflare ikke melder hver bøtte hver dag. Hos Cloudflare er
   det det Workers Paid har med (kall og CPU-tid i Workere, skrevne og leste rader i D1, lagring i D1 og R2,
-  R2-operasjoner, logger inn og lagret) og plassene i Access (50 gratis), brukt hittil i måneden og anslag ved
-  månedsslutt (snittet siste 7 dager). Linja øverst sier hva som er nærmest grensen. Plassene i Access telles bare når
+  R2-operasjoner, logger inn og lagret) og plassene i Access (50 gratis), brukt hittil i perioden og anslag ved
+  periodeslutt (farten nå, se over). Linja øverst sier hva som er nærmest grensen. Plassene i Access telles bare når
   tokenet har «Access: Users Read», og bare antallet lagres. Under «Ikke hentet automatisk» står grensen og hva som
   trengs for det som ikke hentes: Backblaze B2 (anslag ut fra bøttene som kopieres, `OFFSITE_BUCKETS`), GitHub Actions
   (gratis i offentlige repoer, mellomlageret krever et GitHub-token), e-post og fornyeren i den andre kontoen.

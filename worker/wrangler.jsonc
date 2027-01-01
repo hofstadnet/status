@@ -22,7 +22,10 @@
     // Reservesiden fra Upptime på GitHub Pages, som virker selv når Cloudflare ikke gjør det
     "RESERVE_URL": "https://hofstadnet.github.io/status/",
     // Månedsbudsjett i USD for kontoen hos Cloudflare (src/cost.js). Avansert og loggen varsler når anslaget passerer det.
-    "BUDGET_USD": "10"
+    "BUDGET_USD": "10",
+    // Første dag i faktureringsperioden hos Cloudflare (22. til 21.). Brukes når Status ikke kan lese den selv
+    // (CF_BILLING_TOKEN med bare Billing Read). Bruken og anslagene i Avansert regnes for perioden (src/usage.js).
+    "BILLING_DAY": "22"
   },
   // Fartsgrensene for API-et og MCP med token (src/tokenapi.js): per token og per adressen kallet kommer fra. Samme tall
   // som PER_MINUTE og PER_MINUTE_IP der. namespace_id er unikt på kontoen (Flylogg 4341, Været 4342 og 4343).
