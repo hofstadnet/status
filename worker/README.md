@@ -251,7 +251,7 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
     Cloudflare mot 10 GB gratis): alarm ved 70, 85 og 95 % av det som er brukt (ikke anslaget), månedskvotene én gang per
     nivå og måned, lagring én gang per nivå til bruken har vært 5 prosentpoeng under. Det planen har med, der det over
     bare koster (alt med pris i `src/cost.js`: R2, CPU-tid, kall, rader, logger): én beskjed til orientering (`calm`,
-    «Kostnad») når bruken eller anslaget for måneden går over, med ventet ekstra kostnad i måneden i USD og kroner.
+    «Kostnad», foreløpig bare i Avansert og Varsler, ikke på e-post, til anslaget er kontrollert mot faktureringen) når bruken eller anslaget for måneden går over, med ventet ekstra kostnad i måneden i USD og kroner.
     1.1.2027 kom R2-lagringen på 125 % som en alarm, selv om det over kostet noen øre. Og én beskjed når anslaget for
     måneden passerer budsjettet (`BUDGET_USD`). Og at bruken ikke er hentet på 6 timer, så kvotene ikke kan passes på.
   - E-post til eieren (samme mottaker og avsender som under Det som utløper): med en gang noe nytt har vart ventetiden,

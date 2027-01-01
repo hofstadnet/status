@@ -244,3 +244,16 @@ test('en ny jobb venter på første kjøring, og gir alarm først når den har s
   assert.equal(alerts({ owner: true }, [{ ...view[0], due: true }]).items.length, 1);
   assert.equal(alerts({ owner: true }, [{ key: 'quota:r2:now:cost', tone: 'calm', title: 't', since: iso(NOW) }]).items[0].tone, 'calm');
 });
+
+test('kostnadsbeskjedene sendes ikke på e-post, andre alarmer gjør', async () => {
+  const db = await memoryD1(); await ensureSchema(db);
+  const sent = [];
+  const env = { STATUS_DB: db, EMAIL: { send: async (m) => sent.push(m) }, ALERT_FROM: 'a@example.invalid', ALERT_TO: 'b@example.invalid' };
+  await putKv(db, 'alarms', { open: {}, quota_sent: {} });
+  const { advance: adv } = await import('../../src/alarms.js');
+  const cur = [{ key: 'quota:r2_storage:now:cost', quota: { id: 'r2_storage', cost: true, share: 1.2 }, tone: 'calm', title: 'R2', note: 'n', grace: 0 }];
+  const r = adv(null, cur, NOW);
+  assert.equal(r.due.length, 1);
+  assert.equal(r.due.filter((a) => !a.quota?.cost).length, 0);
+  assert.equal(sent.length, 0); assert.ok(env);
+});

@@ -295,7 +295,10 @@ export async function runAlarms(env, services, now = Date.now()) {
   const [rows, usage, schedules, prevKv] = await Promise.all([latest(env.STATUS_DB), getKv(env.STATUS_DB, 'usage'), getKv(env.STATUS_DB, 'schedules'), getKv(env.STATUS_DB, 'alarms')]);
   const current = collect({ rows, services, usage: usage?.value, schedules: schedules?.value, analytics: !!env.CF_ANALYTICS_TOKEN, now, budget: Number(env.BUDGET_USD) || null });
   const prev = prevKv?.value || null;
-  const { state, due, fixed, changed } = advance(prev, current, now);
+  const { state, due: all, fixed, changed } = advance(prev, current, now);
+  // Kostnadsbeskjedene går ikke på e-post foreløpig, bare i Avansert og Varsler: anslaget skal kontrolleres mot
+  // faktureringen først (1.1.2027 viste det 27 USD, mens utregningen for hånd ga 6–10). Alarmer om noe som stopper, sendes.
+  const due = all.filter((a) => !a.quota?.cost);
   let dirty = changed, sent = 0;
   const to = recipient(env);
   const canMail = !!(env.EMAIL && to && env.ALERT_FROM);
