@@ -172,16 +172,17 @@ export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null
   const out = [];
   for (const i of items) {
     const what = i.what ? ` (${i.what})` : '';
-    const proj = i.per === 'month' && Number.isFinite(i.projected) && i.limit ? i.projected / i.limit : null;
+    // Nedre kant på anslaget (src/usage.js flow: arbeidet som pågår, er ferdig): en beskjed skal bygge på det som er sikkert
+    const proj = i.per === 'month' && Number.isFinite(i.low ?? i.projected) && i.limit ? (i.low ?? i.projected) / i.limit : null;
     const period = i.per === 'month' ? month : 'now';
     if (isCost(i.id)) {
       if (Math.max(i.share, proj ?? 0) < 1) continue;
-      const p = PRICES.items[i.id], ci = costItem(i.id), extra = ci ? ci.cost_projected : null;
+      const p = PRICES.items[i.id], ci = costItem(i.id), extra = ci ? (ci.cost_low ?? ci.cost_projected) : null;
       const price = `${String(p.price).replace('.', ',')} USD per ${unitText(p)}`;
       out.push({
         key: `quota:${i.id}:${period}:cost`, quota: { id: i.id, level: 1, per: i.per, share: Math.max(i.share, proj ?? 0), cost: true },
-        tone: 'calm', title: `${i.label}${what} er over det planen har med${extra != null ? `: ca. ${usd(extra)} ekstra i perioden` : ''}`,
-        note: `${i.share >= 1 ? `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)}` : `Med farten nå blir det ${pct(proj)} ved periodeslutt (anslag)`} av det planen har med. Ingenting stopper: det over koster ${price}${extra != null ? `, ca. ${usd(extra)} (${nok(extra)}) i perioden (anslag)` : ''}. Til orientering, ikke en feil.`,
+        tone: 'calm', title: `${i.label}${what} er over det planen har med${extra != null ? `: minst ca. ${usd(extra)} ekstra i perioden` : ''}`,
+        note: `${i.share >= 1 ? `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)}` : `Også når hentingene som pågår, er ferdige, blir det minst ${pct(proj)} ved periodeslutt (anslag)`} av det planen har med. Ingenting stopper: det over koster ${price}${extra != null ? `, minst ca. ${usd(extra)} (${nok(extra)}) i perioden (anslag)` : ''}. Til orientering, ikke en feil.`,
         href: '#/avansert/kostnad', grace: 0,
       });
       continue;
@@ -191,11 +192,12 @@ export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null
     out.push({
       key: `quota:${i.id}:${period}:${Math.round(level * 100)}`, quota: { id: i.id, level, per: i.per, share: i.share },
       tone: level >= 0.95 ? 'bad' : 'warn', title: `${i.label}${what}: ${pct(i.share)} av grensen`,
-      note: `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)} av grensen. Her stopper noe når grensen nås.${proj != null ? ` Med farten nå blir det ${pct(proj)} ved periodeslutt (anslag).` : ''}`,
+      note: `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)} av grensen. Her stopper noe når grensen nås.${proj != null ? ` Også når hentingene som pågår, er ferdige, blir det minst ${pct(proj)} ved periodeslutt (anslag).` : ''}`,
       href: '#/avansert/kostnad', grace: 0,
     });
   }
-  if (c?.budget?.over) {
+  // Budsjettet: bare når også den nedre kanten på anslaget er over
+  if (c?.budget?.over && !(c.outlook && c.budget.amount != null && c.outlook.this_period_low <= c.budget.amount)) {
     out.push({
       key: `quota:budget:${month}:cost`, quota: { id: 'budget', level: 1, per: 'month', share: c.budget.share, cost: true },
       tone: 'warn', title: `Kostnaden for perioden ventes over budsjettet: ca. ${usd(c.projected)}`,

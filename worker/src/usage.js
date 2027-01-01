@@ -71,6 +71,7 @@ async function graphql(token, query, variables, fetcher) {
 
 const QUERY = `query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){
   d1: d1AnalyticsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date databaseId}}
+  d1t: d1AnalyticsAdaptiveGroups(limit:100,filter:{date_geq:$s,date_leq:$e}){sum{rowsRead rowsWritten}dimensions{date}}
   w: workersInvocationsAdaptive(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests errors cpuTimeUs}dimensions{date scriptName}}
   r2: r2StorageAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){max{payloadSize objectCount}dimensions{date bucketName}}
   ops: r2OperationsAdaptiveGroups(limit:2000,filter:{date_geq:$s,date_leq:$e}){sum{requests}dimensions{date actionType}}
@@ -99,7 +100,7 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
   // Billing Read), ellers BILLING_DAY i oppsettet. Bare dagen i måneden lagres, ikke beløp, kort eller fakturaer.
   const billing = await billingDay(env, account, fetcher);
   const dbName = new Map((list?.result || []).map((d) => [d.uuid, clean(d.name)]));
-  const out = { at: now, billing, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
+  const out = { at: now, billing, d1_total: null, d1: {}, workers: {}, r2: {}, r2ops: { a: {}, b: {} }, logs: obs ? {} : null, access: seats };
   const listOk = Array.isArray(list?.result);
   const stale = {};
   // Tidspunktet i stale er siste vellykkede måling av den delen. Var den alt gammel (eller aldri hentet: null) i
@@ -118,6 +119,12 @@ export async function fetchUsage(env, { now = Date.now(), fetcher = fetch, prev 
     const db = (out.d1[name] ??= { bytes: null, written: {}, read: {} });
     db.written[x.dimensions.date] = num(db.written[x.dimensions.date]) + num(x.sum.rowsWritten);
     db.read[x.dimensions.date] = num(db.read[x.dimensions.date]) + num(x.sum.rowsRead);
+  }
+  // Summen for kontoen per dag (uten databaseId) er det Cloudflare fakturerer: delt per database er tallene utvalg og kan
+  // avvike mye enkelte dager (23.12.2026: 2,2 mill. mot 0,2 mill. skrevne rader). Brukt hittil tas derfor herfra.
+  if (listOk && (a.d1t || []).length) {
+    out.d1_total = { written: {}, read: {} };
+    for (const x of a.d1t) { out.d1_total.written[x.dimensions.date] = num(x.sum.rowsWritten); out.d1_total.read[x.dimensions.date] = num(x.sum.rowsRead); }
   }
   for (const x of a.w || []) {
     const name = clean(x.dimensions.scriptName);
@@ -225,11 +232,24 @@ export function rateOf(series, now) {
   return Math.min(l[2], median(l));
 }
 
-/** Brukt i perioden og anslag ved periodeslutt for en liste serier: summen hittil, og farten per serie for resten. */
+/**
+ * Rolig drift for én serie: det laveste hele døgnet de siste 14 dagene som har tall. Det er det nivået serien har hatt
+ * uten hentinger, ny analyse og testing, og gir den nedre kanten på anslaget når arbeidet som pågår, blir ferdig.
+ */
+export function quietOf(series, now) {
+  const l = lastDays(now, 14).filter((d) => series && d in series).map((d) => num(series[d]));
+  return l.length ? Math.min(...l, rateOf(series, now)) : rateOf(series, now);
+}
+
+/**
+ * Brukt i perioden og anslag ved periodeslutt for en liste serier: summen hittil, og to anslag for resten. projected
+ * (øvre): farten nå fortsetter hele perioden. low (nedre): arbeidet som pågår, er ferdig, og bare rolig drift gjenstår.
+ * Vi vet ikke når hentingene blir ferdige, så det riktige tallet ligger mellom dem.
+ */
 export function flow(list, period, now) {
-  let used = 0, rate = 0;
-  for (const ser of list) { used += sumDays(ser, period.days); rate += rateOf(ser, now); }
-  return { used, projected: used + rate * period.rest, rate };
+  let used = 0, rate = 0, quiet = 0;
+  for (const ser of list) { used += sumDays(ser, period.days); rate += rateOf(ser, now); quiet += quietOf(ser, now); }
+  return { used, projected: used + rate * period.rest, low: used + quiet * period.rest, rate, quiet };
 }
 
 /**
@@ -239,7 +259,8 @@ export function flow(list, period, now) {
 export function storageAverage(series, period, current) {
   let sum = 0;
   for (const d of period.days) sum += sumAt(series, d) ?? current;
-  return { used: sum / period.length, projected: (sum + current * period.left) / period.length };
+  const projected = (sum + current * period.left) / period.length;
+  return { used: sum / period.length, projected, low: projected };
 }
 const lastDays = (now, n) => Array.from({ length: n }, (_, i) => dayOf(now - (n - i) * DAY));
 
@@ -274,7 +295,7 @@ export function saturation(usage, now = Date.now()) {
   if (!usage) return null;
   const period = periodOf(usage, now), last14 = lastDays(now, 14), last30 = lastDays(now, 30);
   const { days, left } = period;
-  const month = (list) => { const f = flow(list, period, now); return { used: f.used, projected: f.projected }; };
+  const month = (list) => { const f = flow(list, period, now); return { used: f.used, projected: f.projected, low: f.low }; };
   const series = (list, key) => list.map((x) => x[key] || {});
   // Er databasene aldri målt (lista har ikke svart siden målingene startet), står de under «Ikke hentet» i stedet for som 0
   const d1Unknown = d1NeverMeasured(usage);
@@ -284,8 +305,10 @@ export function saturation(usage, now = Date.now()) {
 
   add('workers_requests', month(series(workers, 'requests')));
   add('workers_cpu', month(series(workers, 'cpu_ms')));
-  if (!d1Unknown) add('d1_rows_written', month(series(d1, 'written')));
-  if (!d1Unknown) add('d1_rows_read', month(series(d1, 'read')));
+  // Brukt hittil fra summen for kontoen (d1_total) når den finnes, farten per database
+  const d1month = (key) => { const m = month(series(d1, key)), t = usage.d1_total?.[key]; if (!t) return m; const used = sumDays(t, days), d = used - m.used; return { used, projected: m.projected + d, low: m.low + d }; };
+  if (!d1Unknown) add('d1_rows_written', d1month('written'));
+  if (!d1Unknown) add('d1_rows_read', d1month('read'));
   add('r2_class_a', month([usage.r2ops.a]));
   add('r2_class_b', month([usage.r2ops.b]));
   const d1bytes = d1.reduce((t, x) => t + num(x.bytes), 0);

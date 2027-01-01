@@ -598,9 +598,10 @@ function forecastText(f) {
 /** Kostnaden for én grense: «Med i planen» når den er innenfor, ellers det som kommer i tillegg. */
 function costCell(c) {
   if (!c) return el('span', 'bar-cost none');
-  const v = c.cost_projected || 0;
+  const v = c.cost_projected || 0, lo = c.cost_low ?? v;
   if (!(v > 0)) return el('span', 'bar-cost', 'Med i planen');
-  return el('span', 'bar-cost over', NOK && v * NOK.rate < 1 ? 'ca. under 1 kr' : `ca. +${usd(v)}`);
+  if (NOK && v * NOK.rate < 1) return el('span', 'bar-cost over', 'ca. under 1 kr');
+  return el('span', 'bar-cost over', lo > 0 ? `+${span(lo, v)}` : `0 til +${usd(v)}`);
 }
 
 function usagePanel(u, missing, cost) {
@@ -628,7 +629,7 @@ function usagePanel(u, missing, cost) {
     const track = el('span', 'bar-track');
     track.append(meter(it.used / it.limit, it.projected == null ? null : it.projected / it.limit));
     li.append(el('span', 'bar-label', it.label), track, el('span', 'bar-pct', pct(shareOf(it) * 100, 0)),
-      el('span', 'bar-num', it.projected == null ? `${fmt(it, it.used)} av ${fmt(it, it.limit)}` : `brukt ${fmt(it, it.used)}, anslag ${fmt(it, it.projected)} av ${fmt(it, it.limit)}`), costCell(costFor(it.id)));
+      el('span', 'bar-num', it.projected == null ? `${fmt(it, it.used)} av ${fmt(it, it.limit)}` : `brukt ${fmt(it, it.used)}, anslag ${span(it.low, it.projected, (v) => fmt(it, v))} av ${fmt(it, it.limit)}`), costCell(costFor(it.id)));
     bars.append(li);
   }
   card.append(bars);
@@ -899,6 +900,8 @@ function comparePanel(cmp) {
   return out;
 }
 
+/** Et beløp som spenn når nedre og øvre anslag skiller seg, ellers ett tall */
+const span = (lo, hi, f = usd) => (lo != null && Math.abs(hi - lo) >= 0.5 && f(lo) !== f(hi) ? `${f(lo)}–${f(hi)}` : f(hi));
 /** Dato som «22.12.» */
 const dm = (d) => { const [, m, day] = String(d).split('-'); return `${Number(day)}.${Number(m)}.`; };
 /** Første linje i Kostnad: ventet tillegg for perioden og påløpt så langt, eller at grunnlaget er for tynt. */
@@ -906,23 +909,25 @@ function outlookLead(o) {
   const when = `${dm(o.period.start)}–${dm(o.period.end)}`;
   if (o.thin) return `Perioden ${when}: for få dager med tall til et anslag ennå. Påløpt tillegg så langt: ${usd(o.extra_used)}.`;
   if (!(o.extra_projected > 0)) return `Ingen tillegg ventet for perioden ${when}: alt holder seg innenfor planen. Påløpt tillegg så langt: ${usd(o.extra_used)}.`;
-  return `Ventet tillegg for perioden ${when}: ca. ${usd(o.extra_projected)}. Påløpt så langt: ${usd(o.extra_used)}.`;
+  if (!(o.extra_projected > 0) && !(o.extra_low > 0)) return `Ingen tillegg ventet for perioden ${when}. Påløpt tillegg så langt: ${usd(o.extra_used)}.`;
+  const hi = Math.abs(o.extra_projected - o.extra_low) >= 0.5 && usd(o.extra_projected) !== usd(o.extra_low) ? ` Holder farten fra i dag seg hele perioden, med hentingene og analysen som pågår, blir det inntil ${usd(o.extra_projected)}.` : '';
+  return `Ventet tillegg for perioden ${when}: minst ${usd(o.extra_low)}. Påløpt så langt: ${usd(o.extra_used)}.${hi}`;
 }
 /** Hvorfor, og neste periode: for hver type over planen hvor mye som var engangsjobber og farten nå. */
 function outlookLines(o) {
   if (o.thin) return [];
   const lines = [];
   for (const d of o.drivers.slice(0, 2)) {
-    let t = `${d.label} ventes å bli ${amountText(d.kind, d.projected)} av ${amountText(d.kind, d.included)} i planen (ca. ${usd(d.cost)}).`;
+    let t = `${d.label} ventes å bli ${span(d.low, d.projected, (v) => amountText(d.kind, v))} av ${amountText(d.kind, d.included)} i planen (${span(d.cost_low, d.cost)}).`;
     if (d.one_off > 0.1 * d.used) t += ` Ca. ${amountText(d.kind, d.one_off)} av det som er brukt, var over dagens nivå: engangshentinger, bygging og testing (anslått, tjenestene melder ikke hva som er hva). Det regnes ikke videre.`;
-    if (d.per_day != null) t += ` Farten nå er ca. ${amountText(d.kind, d.per_day)} i døgnet.`;
+    if (d.per_day != null) t += ` Farten nå er ca. ${amountText(d.kind, d.per_day)} i døgnet, i rolig drift ca. ${amountText(d.kind, d.quiet_per_day)}.`;
     lines.push(t);
   }
   const w = o.next.d1_rows_written;
   lines.push(o.next.extra > 0
-    ? `Neste periode med farten nå: ca. ${usd(o.next.extra)} i tillegg (${o.next.over.map((x) => /^.[a-zæøå]/.test(x.label) ? x.label.charAt(0).toLowerCase() + x.label.slice(1) : x.label).join(', ')}).`
-    : `Neste periode holder seg innenfor planen med farten nå${w ? ` (ca. ${amountText(w.kind, w.amount)} skrevne rader av ${amountText(w.kind, w.included)})` : ''}.`);
-  lines.push('En vanlig måned regnes av farten nå, som også har med hentinger, ny analyse og testing som pågår. Den er derfor et øvre anslag, og blir lavere når arbeidet er ferdig.');
+    ? `En vanlig måned i drift: ca. ${usd(o.next.extra)} i tillegg (${o.next.over.map((x) => /^.[a-zæøå]/.test(x.label) ? x.label.charAt(0).toLowerCase() + x.label.slice(1) : x.label).join(', ')}).`
+    : `En vanlig måned i drift holder seg innenfor planen${w ? ` (ca. ${amountText(w.kind, w.amount)} skrevne rader av ${amountText(w.kind, w.included)})` : ''}.`);
+  lines.push('Rolig drift er det laveste døgnet de siste 14 dagene for hver database og Worker: målt, men uten at tjenestene melder hva som er henting og testing.');
   return lines;
 }
 
@@ -942,8 +947,8 @@ function costPanel(c, missing) {
   card.append(ahead);
   const dl = el('dl', 'figs');
   // To tall side om side: denne perioden, med bygging, testing og henting, og en vanlig måned i drift med farten nå
-  if (o && !o.thin) dl.append(fig('Denne perioden (med bygging, testing og henting)', usd(o.this_period)), fig('Vanlig måned i drift', `ca. ${usd(o.normal_month)}`),
-    fig('Av tillegget nå fra arbeidet vårt (anslått)', usd(o.from_work)));
+  if (o && !o.thin) dl.append(fig('Denne perioden (med bygging, testing og henting)', span(o.this_period_low, o.this_period)), fig('Vanlig måned i drift', `ca. ${usd(o.normal_month)}`),
+    fig('Av tillegget nå fra arbeidet vårt (anslått)', span(o.from_work, o.from_work_high)));
   else dl.append(fig('Anslag for perioden', usd(c.projected)));
   dl.append(fig('Påløpt hittil i perioden', usd(c.used)),
     fig('Budsjett', b.amount != null ? `${usd(b.amount)} (${pct(b.share * 100, 0)})` : `ikke satt, forslag ${usd(b.suggested)}`));

@@ -5,7 +5,7 @@
 //
 // Prisene står bare her, med datoen de ble hentet. Andre tråder (kald lagring) bruker samme tall.
 
-import { periodOf, flow, storageAverage, rateOf } from './usage.js';
+import { periodOf, flow, storageAverage, rateOf, quietOf } from './usage.js';
 
 export const PRICES = {
   fetched: '2026-12-26',
@@ -119,17 +119,13 @@ export function costOf(id, amount, now = Date.now()) {
 export function amounts(usage, now = Date.now()) {
   const period = periodOf(usage, now);
   const out = {};
-  const put = (id, svc, used, projected) => {
-    const o = (out[id] ??= { used: 0, projected: 0, by: {} });
+  const put = (id, svc, used, projected, low = projected) => {
+    const o = (out[id] ??= { used: 0, projected: 0, low: 0, by: {} });
     const b = (o.by[svc] ??= { used: 0, projected: 0 });
-    o.used += used; o.projected += projected; b.used += used; b.projected += projected;
+    o.used += used; o.projected += projected; o.low += low; b.used += used; b.projected += projected;
   };
-  const add = (id, svc, series) => { const f = flow([series], period, now); put(id, svc, f.used, f.projected); };
-  const stock = (id, svc, bytes) => {
-    const o = (out[id] ??= { used: 0, projected: 0, by: {} });
-    const b = (o.by[svc] ??= { used: 0, projected: 0 });
-    o.used += num(bytes); o.projected += num(bytes); b.used += num(bytes); b.projected += num(bytes);
-  };
+  const add = (id, svc, series) => { const f = flow([series], period, now); put(id, svc, f.used, f.projected, f.low); };
+  const stock = (id, svc, bytes) => put(id, svc, num(bytes), num(bytes));
   for (const [name, w] of Object.entries(usage?.workers || {})) {
     add('workers_requests', serviceOf(name), w.requests);
     add('workers_cpu', serviceOf(name), w.cpu_ms);
@@ -142,12 +138,20 @@ export function amounts(usage, now = Date.now()) {
   for (const [name, b] of Object.entries(usage?.r2 || {})) {
     const latest = Object.keys(b.bytes || {}).sort().at(-1);
     const avg = storageAverage([b.bytes || {}], period, latest ? num(b.bytes[latest]) : 0);
-    put('r2_storage', serviceOf(name), avg.used, avg.projected);
+    put('r2_storage', serviceOf(name), avg.used, avg.projected, avg.low);
   }
   // R2-kallene er ikke per bøtte i tallene vi henter, så de føres samlet
   if (usage?.r2ops) { add('r2_class_a', 'other', usage.r2ops.a); add('r2_class_b', 'other', usage.r2ops.b); }
   for (const [name, l] of Object.entries(usage?.logs || {})) add('logs_ingest', serviceOf(name), l.bytes);
-  for (const id of Object.keys(PRICES.items)) out[id] ??= { used: 0, projected: 0, by: {} };
+  // Brukt hittil for D1 fra summen for kontoen (src/usage.js d1_total); forskjellen føres på «other»
+  const period2 = period;
+  for (const [id, key] of [['d1_rows_written', 'written'], ['d1_rows_read', 'read']]) {
+    const t = usage?.d1_total?.[key];
+    if (!t || !out[id]) continue;
+    const d = period2.days.reduce((u, k) => u + num(t[k]), 0) - out[id].used;
+    put(id, 'other', d, d, d);
+  }
+  for (const id of Object.keys(PRICES.items)) out[id] ??= { used: 0, projected: 0, low: 0, by: {} };
   return out;
 }
 
@@ -199,24 +203,28 @@ export function outlook(usage, items, now = Date.now()) {
   const period = periodOf(usage, now), st = streams(usage);
   const last3 = Array.from({ length: 3 }, (_, i) => dayOf(now - (3 - i) * DAY));
   const measured = Object.values(usage?.d1 || {}).some((x) => last3.every((k) => x.written && k in x.written));
-  const drivers = items.filter((x) => x.cost_projected > 0).map((x) => {
+  const drivers = items.filter((x) => x.cost_projected > 0 || x.used_amount > x.included).map((x) => {
     const list = st[x.id] || [];
     const rate = list.reduce((t, ser) => t + rateOf(ser, now), 0);
     const oneOff = list.reduce((t, ser) => { const r = rateOf(ser, now); return t + period.days.reduce((u, k) => u + Math.max(0, num(ser[k]) - r), 0); }, 0);
-    return { id: x.id, label: x.label, kind: x.kind, included: x.included, used: x.used_amount, projected: x.projected_amount, one_off: Math.round(oneOff),
-      per_day: list.length ? Math.round(rate) : null, cost: x.cost_projected };
+    const quiet = list.reduce((t, ser) => t + quietOf(ser, now), 0);
+    return { id: x.id, label: x.label, kind: x.kind, included: x.included, used: x.used_amount, projected: x.projected_amount, low: x.low_amount, one_off: Math.round(oneOff),
+      per_day: list.length ? Math.round(rate) : null, quiet_per_day: list.length ? Math.round(quiet) : null, cost: x.cost_projected, cost_low: x.cost_low };
   }).sort((a, b) => b.cost - a.cost);
   // Neste periode: farten nå for en hel periode, lagring som det ligger nå
   const next = {};
-  for (const [id, list] of Object.entries(st)) next[id] = list.reduce((t, ser) => t + rateOf(ser, now), 0) * MONTH_DAYS;
+  // Vanlig drift: det rolige nivået per serie (quietOf), uten hentinger, ny analyse og testing
+  for (const [id, list] of Object.entries(st)) next[id] = list.reduce((t, ser) => t + quietOf(ser, now), 0) * MONTH_DAYS;
   next.d1_storage = Object.values(usage?.d1 || {}).reduce((t, x) => t + num(x.bytes), 0);
   next.r2_storage = Object.values(usage?.r2 || {}).reduce((t, b) => { const k = Object.keys(b.bytes || {}).sort().at(-1); return t + (k ? num(b.bytes[k]) : 0); }, 0);
   const nextItems = Object.keys(PRICES.items).map((id) => ({ id, label: PRICES.items[id].label, kind: PRICES.items[id].kind, amount: Math.round(num(next[id])), included: PRICES.items[id].included, cost: costOf(id, next[id], now) }));
-  // Det samme uten det som var over farten nå (engangshentinger, bygging og testing): hvor mye av tillegget som kommer av arbeidet
-  const extraSteady = round2(drivers.reduce((t, x) => t + costOf(x.id, x.projected - x.one_off, now), 0));
-  const extraProjected = round2(items.reduce((t, x) => t + x.cost_projected, 0)), nextExtra = round2(nextItems.reduce((t, x) => t + x.cost, 0));
+  // Tillegget i perioden ligger mellom nedre kant (arbeidet som pågår, er ferdig nå) og øvre (farten nå hele perioden).
+  // Arbeidet vårt: det over en vanlig måned i drift.
+  const extraProjected = round2(items.reduce((t, x) => t + x.cost_projected, 0)), extraLow = round2(items.reduce((t, x) => t + x.cost_low, 0));
+  const nextExtra = round2(nextItems.reduce((t, x) => t + x.cost, 0));
   return {
-    this_period: round2(PRICES.base + extraProjected), normal_month: round2(PRICES.base + nextExtra), from_work: round2(Math.max(0, extraProjected - extraSteady)),
+    this_period: round2(PRICES.base + extraProjected), this_period_low: round2(PRICES.base + extraLow), extra_low: extraLow,
+    normal_month: round2(PRICES.base + nextExtra), from_work: round2(Math.max(0, extraLow - nextExtra)), from_work_high: round2(Math.max(0, extraProjected - nextExtra)),
     period: { start: period.start, end: period.end, days_left: period.left, from_billing: !!usage?.billing?.from_billing },
     extra_used: round2(items.reduce((t, x) => t + x.cost_used, 0)), extra_projected: round2(items.reduce((t, x) => t + x.cost_projected, 0)),
     drivers, next: { extra: round2(nextItems.reduce((t, x) => t + x.cost, 0)), over: nextItems.filter((x) => x.cost > 0), d1_rows_written: nextItems.find((x) => x.id === 'd1_rows_written') },
@@ -241,11 +249,11 @@ export function costs(usage, { now = Date.now(), budget = null } = {}) {
   const a = amounts(usage, now);
   const items = Object.entries(PRICES.items).map(([id, p]) => {
     const x = a[id];
-    const used = costOf(id, x.used, now), projected = costOf(id, x.projected, now);
+    const used = costOf(id, x.used, now), projected = costOf(id, x.projected, now), low = costOf(id, x.low ?? x.projected, now);
     // Hvor mange ganger dagens anslag før grensen i planen nås
     const headroom = x.projected > 0 ? p.included / x.projected : null;
     return {
-      id, label: p.label, kind: p.kind, included: p.included, used_amount: x.used, projected_amount: x.projected,
+      id, label: p.label, kind: p.kind, included: p.included, used_amount: x.used, projected_amount: x.projected, low_amount: x.low ?? x.projected, cost_low: low,
       share: p.included ? x.projected / p.included : null, headroom,
       cost_used: used, cost_projected: projected, by: split(projected, x, 'projected'), usage_by: Object.fromEntries(Object.entries(x.by).map(([k, v]) => [k, v.projected])),
     };
