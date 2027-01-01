@@ -5,6 +5,7 @@
 //   Upptime hvert 10. minutt (src/upptime.js), rydder loggene og tar sikkerhetskopien (src/backup.js) en gang i døgnet.
 // - StatusIngest: RPC for wx og flights over service binding. De sender en rapport (src/contract.js) med noen
 //   minutters mellomrom. Ingen offentlig adresse og ingen token for innsending.
+// - Alarmene (src/alarms.js) går sist i hver runde og sier fra på e-post og i Varsler.
 // Logger har bare tjeneste og status, aldri adresser, IP, nettleserinfo eller innholdet i forespørselen.
 
 import { servicesData, errorsData, traceData, forecastData, metricsData, services } from './read.js';
@@ -17,7 +18,8 @@ import { isProduktPath, produkt } from './produkt.js';
 import { isKontoPath, konto } from './konto.js';
 import { cleanSnapshot, ContractError } from './contract.js';
 import { fetchUpptime } from './upptime.js';
-import { fetchSchedules, checkSchedules } from './schedules.js';
+import { fetchSchedules } from './schedules.js';
+import { runAlarms } from './alarms.js';
 import { openSummary } from './open.js';
 import { runProbes, trimProbes } from './probe.js';
 import { fetchUsage } from './usage.js';
@@ -222,10 +224,13 @@ export default {
         // Fornyeren av tokenene: varsel hvis den har vært stille i to døgn, eller siste kjøring feilet
         try { const out = await checkRotation(env); log('hofstadnet.rotation.check', { 'hofstadnet.rotation.sent': out.sent ?? 0, 'hofstadnet.rotation.skipped': out.skipped || null }); }
         catch (e) { logError('hofstadnet.rotation.check', e); }
-        // De planlagte jobbene i GitHub: varsel når en ikke har lykkes på sin grense, eller siste kjøring feilet
-        try { const out = await checkSchedules(env); log('hofstadnet.schedules.check', { 'hofstadnet.schedules.sent': out.sent ?? 0, 'hofstadnet.schedules.bad': out.bad ?? 0, 'hofstadnet.schedules.skipped': out.skipped || null }); }
-        catch (e) { logError('hofstadnet.schedules.check', e); }
       }
+      // Alarmene (src/alarms.js): tjenester som er stille eller nede, faste jobber som har stoppet eller feiler, de
+      // planlagte jobbene i GitHub og bruken mot grensene. Sist, så de bruker det som nettopp er hentet.
+      try {
+        const out = await runAlarms(env, services(env), event.scheduledTime);
+        if (out.sent || out.due) log('hofstadnet.alarms.run', { 'hofstadnet.alarms.open': out.open, 'hofstadnet.alarms.due': out.due, 'hofstadnet.alarms.fixed': out.fixed, 'hofstadnet.alarms.sent': out.sent }, out.due ? 'WARN' : 'INFO');
+      } catch (e) { logError('hofstadnet.alarms.run', e); }
     })());
   },
 };
