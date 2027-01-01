@@ -17,7 +17,9 @@ export function jobWhy(j, now = Date.now()) {
   const at = j.last_at ? ` ${when(j.last_at)}` : '';
   const lines = [];
   if (j.state === 'never') {
-    lines.push('Jobben har aldri meldt at den har kjørt. Enten er den ny og har ikke kommet til ennå, eller så stopper den før den rekker å melde fra.');
+    lines.push(`Jobben venter på første kjøring: den er ny i rapporten og har ikke kommet til ennå${every ? `. Den skal kjøre ${every}` : ''}. Står den slik i to runder, blir det alarm.`);
+  } else if (j.state === 'stuck') {
+    lines.push(`Jobben har aldri meldt at den har kjørt, selv om den skal kjøre ${every || 'jevnlig'} og har stått slik i mer enn to runder. Den stopper trolig før den rekker å melde fra, eller er ikke satt opp.`);
   } else if (j.state === 'failed') {
     lines.push(j.error ? `Siste kjøring${at} feilet: ${j.error}` : `Siste kjøring${at} feilet uten å gi en feilmelding. Se feilene fra loggene under.`);
   } else if (j.state === 'late') {
@@ -71,6 +73,10 @@ export function jobHints(j, logTypes = []) {
   if (j.state === 'late') return [{
     cause: 'Jobben har trolig ikke startet: den faste kjøringen kan være slått av, hoppet over eller stå fast bak en annen jobb.',
     check: 'Se om tjenesten melder som vanlig på Oversikt, og om det kom en ny versjon rundt «Sist i orden».',
+  }];
+  if (j.state === 'stuck') return [{
+    cause: 'Jobben starter ikke, eller dør før den lagrer resultatet (som tom for minne eller tid).',
+    check: 'Se feilene fra loggene under, og at den faste kjøringen er satt opp i tjenesten.',
   }];
   if (j.state === 'never') return [{
     cause: 'Jobben er ny eller har aldri fått startet.',

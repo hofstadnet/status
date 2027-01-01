@@ -46,7 +46,8 @@ test('jobb i orden uten feil gir ingen forslag', () => {
 });
 
 test('aldri kjørt og feilet uten melding', () => {
-  assert.match(jobWhy({ id: 'x', state: 'never' }, now)[0], /aldri meldt/);
+  assert.match(jobWhy({ id: 'x', state: 'never', every_h: 1 }, now)[0], /venter på første kjøring/);
+  assert.match(jobWhy({ id: 'x', state: 'stuck', every_h: 1 }, now)[0], /aldri meldt/);
   assert.match(jobWhy({ id: 'x', state: 'failed', last_at: '2026-12-29T11:00:00Z' }, now)[0], /uten å gi en feilmelding/);
 });
 

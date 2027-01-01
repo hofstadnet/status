@@ -229,10 +229,17 @@ av fanen. Under app er verten app.hofstad.net, så det blir ingen ring.
     som har stoppet: Status regner selv ut fra `last_at` og `every_h` i `detail.jobs` (to runder, minst en runde og en
     time, pluss et kvarter: `stopAfter`), så en jobb som dør før den sier fra, fanges selv om andre jobber fortsatt
     sender rapporter. En jobb tjenesten sier er `failed` eller `late`, når det har vart omtrent en runde til (`failGrace`:
-    minst 30 min, høyst 6 t, en time uten takt). De planlagte jobbene i GitHub (over). Bruken mot grensene ved 70, 85 og
-    95 % av det som er brukt (ikke anslaget) av det planen har med, og kopien utenfor Cloudflare mot 10 GB gratis.
-    Månedskvotene én gang per nivå og måned, lagring én gang per nivå til bruken har vært 5 prosentpoeng under. Og at
-    bruken ikke er hentet på 6 timer, så kvotene ikke kan passes på.
+    minst 30 min, høyst 6 t, en time uten takt). En jobb med takt som står som `never` (aldri kjørt): den vises som
+    «Venter på første kjøring» og gir alarm («Har aldri kjørt») først når den har stått slik i `stopAfter` siden Status
+    først så den. 1.1.2027 sto de nye jobbene i varselmodulen som «Aldri kjørt» til første timesrunde, og det så ut som
+    de hadde stoppet. De planlagte jobbene i GitHub (over).
+  - Kvotene, i to slag. Grenser der noe stopper (største D1-database 10 GB, plassene i Access, kopien utenfor
+    Cloudflare mot 10 GB gratis): alarm ved 70, 85 og 95 % av det som er brukt (ikke anslaget), månedskvotene én gang per
+    nivå og måned, lagring én gang per nivå til bruken har vært 5 prosentpoeng under. Det planen har med, der det over
+    bare koster (alt med pris i `src/cost.js`: R2, CPU-tid, kall, rader, logger): én beskjed til orientering (`calm`,
+    «Kostnad») når bruken eller anslaget for måneden går over, med ventet ekstra kostnad i måneden i USD og kroner.
+    1.1.2027 kom R2-lagringen på 125 % som en alarm, selv om det over kostet noen øre. Og én beskjed når anslaget for
+    måneden passerer budsjettet (`BUDGET_USD`). Og at bruken ikke er hentet på 6 timer, så kvotene ikke kan passes på.
   - E-post til eieren (samme mottaker og avsender som under Det som utløper): med en gang noe nytt har vart ventetiden,
     samlet i én e-post og høyst én per 30 minutter, med det som er i orden igjen. Ikke igjen om det samme før det er
     rettet, bortsett fra én påminnelse kl. 07 UTC hver dag om det som står åpent. Uten e-post satt opp vises alarmene
