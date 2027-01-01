@@ -3,6 +3,7 @@ import { showArchitecture } from './arkitektur.js';
 import { addFigShare } from './snapshare.js';
 import { jobWhy, jobHints, everyText } from './jobwhy.js';
 import { appTarget } from './toapp.js';
+import { ago } from './ago.js';
 // Statussiden. Oversikten kommer fra /status.json (åpen), Avansert fra /api/v1/services bak innloggingen.
 // Ingen HTML fra tekst: alt bygges med textContent (Trusted Types er påslått).
 
@@ -24,14 +25,6 @@ const nf = (d) => new Intl.NumberFormat('nb-NO', { minimumFractionDigits: d, max
 const pct = (v, d = 2) => (v == null ? '–' : `${nf(d).format(v)} %`);
 const msText = (v) => (v == null ? '–' : `${nf(0).format(v)} ms`);
 const when = (iso) => (iso ? new Date(iso).toLocaleString('nb-NO', { dateStyle: 'short', timeStyle: 'short' }) : '–');
-function ago(iso) {
-  if (!iso) return 'aldri';
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-  if (s < 90) return 'nå nettopp';
-  if (s < 3600) return `${Math.round(s / 60)} min siden`;
-  if (s < 86400 * 2) return `${Math.round(s / 3600)} t siden`;
-  return when(iso);
-}
 
 // Ord og symbol til hvert nivå, så fargen aldri er eneste signal
 const LEVEL = {
@@ -67,6 +60,23 @@ async function getJson(url, opts = {}) {
   return r.json();
 }
 const codeText = (e) => (e?.code ? ` Feilkode: ${e.code}.` : '');
+/**
+ * Feil som et nytt forsøk kan rette: teksten og knappen «Prøv igjen», som i Flylogg, Været og på I dag (regelen «Feil» i
+ * docs/like-funksjoner.md i account). retry kalles ved trykk. 401 og 403 får bare teksten: et nytt forsøk hjelper ikke.
+ */
+function retryNote(text, retry, e, into = null) {
+  // into: et avsnitt som alt står på siden (toppen av Status, «Oppdatert» i Avansert), ellers et nytt
+  const p = into || el('p', 'quiet');
+  p.replaceChildren(`${text}${codeText(e)} `);
+  if (e?.status === 401 || e?.status === 403) return p;
+  const b = el('button', 'btn retry', 'Prøv igjen');
+  b.type = 'button';
+  b.addEventListener('click', () => { p.replaceChildren('Henter …'); retry(); });
+  p.append(b);
+  return p;
+}
+/** Tom liste: én setning om hva som mangler (.hn-empty fra fellespakken, som i de andre delene). */
+const emptyNote = (text) => el('p', 'hn-empty', text);
 
 // ---- Oversikten ----
 
@@ -128,7 +138,7 @@ function groupCard(g) {
     }
     card.append(ul);
   } else {
-    card.append(el('p', 'quiet', 'Ingen sjekker ennå.'));
+    card.append(emptyNote('Ingen sjekker ennå.'));
   }
   return card;
 }
@@ -314,9 +324,9 @@ async function dashboard(nameOf) {
   dashNames = nameOf;
   const box = $('#dash');
   let cat;
-  try { cat = await getJson('api/v1/metrics'); } catch (e) { box.replaceChildren(el('p', 'quiet', `Fikk ikke hentet måletallene.${codeText(e)}`)); return; }
+  try { cat = await getJson('api/v1/metrics'); } catch (e) { box.replaceChildren(retryNote('Fikk ikke hentet måletallene.', () => dashboard(nameOf), e)); return; }
   const metrics = cat.metrics;
-  if (!metrics.length) { box.replaceChildren(el('p', 'quiet', 'Ingen måletall ennå.')); return; }
+  if (!metrics.length) { box.replaceChildren(emptyNote('Ingen måletall ennå.')); return; }
   const st = dashState();
   if (!metrics.some((x) => x.metric === st.m)) st.m = (metrics.find((x) => x.metric === 'http.server.request.count') || metrics[0]).metric;
 
@@ -359,7 +369,7 @@ async function dashboard(nameOf) {
     const q = new URLSearchParams({ metric: st.m, from: String(from), to: String(to) });
     if (st.e) q.set('entity', st.e);
     out.replaceChildren(el('p', 'quiet', 'Henter …'));
-    try { out.replaceChildren(multiChart(await getJson(`api/v1/series?${q}`), days)); } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet serien.${codeText(e)}`)); }
+    try { out.replaceChildren(multiChart(await getJson(`api/v1/series?${q}`), days)); } catch (e) { out.replaceChildren(retryNote('Fikk ikke hentet serien.', load, e)); }
   };
   mSel.addEventListener('change', () => { st.e = ''; fillEntities(); load(); });
   eSel.addEventListener('change', load);
@@ -381,7 +391,7 @@ function multiChart(res, days) {
   // Flere enn åtte serier kan ikke skilles på farge: de øverste åtte etter siste verdi vises, resten står i tabellen
   const sorted = [...res.series].sort((a, b) => (b.points.at(-1)?.[1] ?? 0) - (a.points.at(-1)?.[1] ?? 0));
   const shown = sorted.slice(0, SLOTS);
-  if (!shown.length) { fig.append(el('p', 'quiet', 'Ingen målinger i tidsrommet.')); return fig; }
+  if (!shown.length) { fig.append(emptyNote('Ingen målinger i tidsrommet.')); return fig; }
   const from = Date.parse(res.from), to = Date.parse(res.to);
   const vals = shown.flatMap((s) => s.points.map((p) => p[1]));
   const lo = res.unit === 'percent' ? Math.min(...vals, 100) : 0;
@@ -486,7 +496,8 @@ async function loadJobLogs(j, box, onTypes) {
     const d = await getJson(`api/v1/errors?service=${encodeURIComponent(j.service)}&action=${encodeURIComponent(`job.${j.id}`)}`);
     jobLogs.set(key, { at: Date.now(), types: d.logs?.types || [], nodes: () => errorDetailView(d, j.service, `job.${j.id}`, { inline: true }) });
   } catch (e) {
-    jobLogs.set(key, { at: Date.now() - JOB_LOG_TTL + 30e3, types: [], nodes: () => [el('p', 'quiet', `Fikk ikke hentet loggene.${codeText(e)}`)] });
+    // Feilen huskes i 30 s, men «Prøv igjen» spør på nytt med en gang
+    jobLogs.set(key, { at: Date.now() - JOB_LOG_TTL + 30e3, types: [], nodes: () => [retryNote('Fikk ikke hentet loggene.', () => { jobLogs.delete(key); loadJobLogs(j, box, onTypes); }, e)] });
   }
   if (!box.isConnected) return;
   try { box.replaceChildren(...jobLogs.get(key).nodes()); } catch { box.replaceChildren(el('p', 'quiet', 'Fikk ikke vist loggene.')); }
@@ -513,7 +524,7 @@ function jobMore(j) {
 }
 function jobsTable(services) {
   const rows = jobRows(services);
-  if (!rows.length) return el('p', 'quiet', 'Ingen jobber meldt ennå.');
+  if (!rows.length) return emptyNote('Ingen jobber meldt ennå.');
   const next = (j) => (j.next_at ? when(j.next_at) : everyText(j.every_h) || '–');
   const head = [['Tjeneste'], ['Jobb'], ['Tilstand'], ['Sist kjørt'], ['Sist i orden'], ['Tid', 'num'], ['Antall', 'num'], ['Neste'], ['Feil']];
   const w = table(head, []);
@@ -596,7 +607,7 @@ function usagePanel(u, missing, cost) {
   const costFor = (id) => cost?.items?.find((x) => x.id === id) || null;
   const box = el('div', 'usage');
   if (missing) { box.append(el('p', 'quiet', 'Lesetokenet for bruken av kontoen er ikke lagt inn ennå (scripts/setup.ps1).')); return box; }
-  if (!u) { box.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
+  if (!u) { box.append(emptyNote('Ingen tall ennå. Bruken hentes én gang i timen.')); return box; }
   const fmt = (it, v) => (it.unit === 'bytes' ? bytesText(v) : it.unit === 'ms' ? `${countText(v)} ms` : countText(v));
   const shareOf = (it) => (it.projected ?? it.used) / it.limit;
   const top = [...u.items].sort((a, b) => shareOf(b) - shareOf(a))[0];
@@ -735,7 +746,7 @@ function forecastPanel(ahead, more) {
           ? (f.check.reason === 'backfill' ? `Prognosen fram i tid kommer når hentingene er ferdige${f.check.until ? `, ca. ${dayText(f.check.until)}` : ''}.` : `Prognosen er usikker. Fast drift som i dag gir ca. ${usd(f.check.steady_month)} i måneden.`)
           : `Om ett år ca. ${usd(y?.total)} i måneden${v ? ` med ${v} % ekstra vekst` : ''}.`;
       }
-    } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke hentet prognosen.${codeText(e)}`)); }
+    } catch (e) { out.replaceChildren(retryNote('Fikk ikke hentet prognosen.', load, e)); }
   }
   box.append(out, form);
   load();
@@ -825,7 +836,7 @@ function basisView(f) {
         { text: b.left === 0 ? 'ferdig' : b.eta ? `${dayText(b.eta)}${PACE[b.pace] || ''}` : 'ukjent' }, { text: b.rows_per_day ? countText(b.rows_per_day) : '–', cls: 'num' }])));
     out.push(el('p', 'quiet', 'Det som er igjen av en henting, legges til lagringen til den er ferdig, og skrivingen den står for faller bort etterpå. Målt betyr at Status har regnet farten selv, anslått at den er regnet av veksten, og antatt at hentingen er satt til å bli ferdig innen en uke.'));
   } else {
-    out.push(el('p', 'quiet', 'Ingen tjeneste melder hentinger som pågår.'));
+    out.push(emptyNote('Ingen tjeneste melder hentinger som pågår.'));
   }
   return out;
 }
@@ -885,7 +896,7 @@ function comparePanel(cmp) {
 function costPanel(c, missing) {
   const w = el('div', 'cost');
   if (missing) { w.append(el('p', 'quiet', 'Tallene mangler: lesetokenet for bruken er ikke satt.')); return w; }
-  if (!c) { w.append(el('p', 'quiet', 'Ingen tall ennå. Bruken hentes én gang i timen.')); return w; }
+  if (!c) { w.append(emptyNote('Ingen tall ennå. Bruken hentes én gang i timen.')); return w; }
   NOK = c.nok || null;
   const b = c.budget;
   const card = el('article', `card hn-card lvl-${b.over ? 'degraded' : 'up'}`);
@@ -1085,7 +1096,7 @@ function rotationPanel(x) {
   const w = el('div');
   if (!x) { w.append(el('p', 'quiet', 'Fornyeren er ikke satt opp i denne publiseringen (ROTATION_REPORT_KEY mangler).')); return w; }
   const last = x.last?.report;
-  if (!last) { w.append(el('p', 'quiet', 'Ingen rapport ennå. Fornyeren melder seg hver natt etter at den er satt opp.')); return w; }
+  if (!last) { w.append(emptyNote('Ingen rapport ennå. Fornyeren melder seg hver natt etter at den er satt opp.')); return w; }
   const hours = Math.floor((Date.now() - x.last.received) / 36e5);
   const silent = hours >= x.silent_hours;
   const head = el('p');
@@ -1115,7 +1126,7 @@ function rotationPanel(x) {
 const JOB_LEVEL = { ok: ['up', 'I orden'], stale: ['down', 'Stille'], failed: ['down', 'Feilet'], blind: ['down', 'Får ikke hentet'], unknown: ['unknown', 'Ikke hentet'] };
 function schedulesPanel(x) {
   const w = el('div');
-  if (!x?.jobs?.length) { w.append(el('p', 'quiet', 'Ingen jobber å vise.')); return w; }
+  if (!x?.jobs?.length) { w.append(emptyNote('Ingen jobber å vise.')); return w; }
   w.append(table([['Jobb'], ['Siste vellykkede'], ['Siste kjøring'], ['Grense', 'num'], ['Status']], x.jobs.map((j) => {
     const [lvl, txt] = JOB_LEVEL[j.level] || JOB_LEVEL.unknown;
     const a = el('a', null, j.name); a.href = j.url; a.rel = 'noopener';
@@ -1185,12 +1196,12 @@ function tracePanel() {
     try {
       const r = await getJson(`api/v1/trace/${id}`);
       if (r.error) { out.replaceChildren(el('p', 'quiet', r.error)); return; }
-      if (!r.events.length) { out.replaceChildren(el('p', 'quiet', 'Fant ingenting de siste 7 dagene. Koden kan være eldre, eller fra et kall som ikke ble logget.')); return; }
+      if (!r.events.length) { out.replaceChildren(emptyNote('Fant ingenting de siste 7 dagene. Koden kan være eldre, eller fra et kall som ikke ble logget.')); return; }
       const first = r.events.find((x) => x.severity_text === 'ERROR') || r.events[0];
       out.replaceChildren(el('p', 'health', traceExplain(first)), table([['Tid'], ['Tjeneste'], ['Hendelse'], ['Alvor'], ['Feiltype'], ['Del'], ['Status', 'num'], ['', 'num']],
         r.events.map((x) => [{ text: x.at ? when(x.at) : '–' }, { text: x['service.name'] || x.script || '–' }, { text: x['event.name'] || '–' },
           { text: x.severity_text || '–' }, { text: x['error.type'] || '' }, { text: x['http.route'] || '' }, { text: x['http.response.status_code'] ?? '', cls: 'num' }, { node: traceCopy(x, id), cls: 'num' }])));
-    } catch (e) { out.replaceChildren(el('p', 'quiet', `Fikk ikke søkt i loggene.${codeText(e)}`)); }
+    } catch (e) { out.replaceChildren(retryNote('Fikk ikke søkt i loggene.', () => form.requestSubmit(), e)); }
   });
   const w = el('div'); w.append(form, out);
   w.append(el('p', 'quiet', 'Sidene viser en feilkode når et kall feiler. Søket går i loggene til alle tjenestene de siste 7 dagene og viser bare tid, tjeneste, hendelse og feiltype.'));
@@ -1250,7 +1261,7 @@ async function showErrorDetail(service, action) {
   try {
     const d = await getJson(`api/v1/errors?service=${encodeURIComponent(service)}&action=${encodeURIComponent(action)}`);
     box.replaceChildren(...errorDetailView(d, service, action));
-  } catch (e) { box.replaceChildren(el('h2', null, eventText({ action })), el('p', 'quiet', `Fikk ikke hentet detaljene.${codeText(e)}`)); }
+  } catch (e) { box.replaceChildren(el('h2', null, eventText({ action })), retryNote('Fikk ikke hentet detaljene.', () => showErrorDetail(service, action), e)); }
 }
 function errorDetailView(d, service, action, { inline = false } = {}) {
   const parts = [];
@@ -1350,7 +1361,7 @@ function eventLog(services, changes = []) {
   );
   box.append(bar);
   const shown = all.filter((e) => (!logFilter.service || e.service === logFilter.service) && (!logFilter.kind || e.kind === logFilter.kind));
-  if (!shown.length) { box.append(el('p', 'quiet', 'Ingen hendelser siste 30 dager.')); return box; }
+  if (!shown.length) { box.append(emptyNote('Ingen hendelser siste 30 dager.')); return box; }
   const kindText = (e) => (e.kind === 'error' ? 'Feil' : e.kind === 'state' ? 'Tilstand' : 'Revisjon');
   const what = (e) => e.text || `${eventText(e)}${e.more || ''}`;
   const lineText = (e) => [['Når', when(e.at)], ['Tjeneste', svcName(e.service)], ['Type', kindText(e)], ['Hva', what(e)], ['Hendelse', e.action], ['Hvem', BY[e.by] || '–']]
@@ -1445,7 +1456,7 @@ function serviceCard(s) {
 
 // Arkitekturen hentes først når fanen åpnes, og endres ikke mens siden står oppe
 function arch() {
-  showArchitecture($('#arch'), (u) => getJson(u)).catch(() => { $('#arch').textContent = 'Fikk ikke hentet arkitekturen.'; });
+  showArchitecture($('#arch'), (u) => getJson(u)).catch((e) => { $('#arch').replaceChildren(retryNote('Fikk ikke hentet arkitekturen.', arch, e)); });
 }
 $('#arch')?.addEventListener('ark-redraw', arch);
 
@@ -1518,7 +1529,7 @@ async function showAdvanced() {
     $('#login-denied').hidden = !noAccess;
     $('#login .sso').hidden = noAccess;
     $('#login-h').textContent = noAccess ? 'Ingen tilgang til Avansert' : 'Logg inn for Avansert';
-    if (e.status && e.status !== 403 && e.status !== 401) $('#adv-updated').textContent = `Fikk ikke hentet rapportene. Prøv igjen om litt.${codeText(e)}`;
+    if (e.status && e.status !== 403 && e.status !== 401) retryNote('Fikk ikke hentet rapportene.', () => render(), e, $('#adv-updated'));
   }
 }
 
@@ -1560,9 +1571,9 @@ async function render() {
   try {
     if (v === 'advanced') await showAdvanced();
     else await showOverview();
-  } catch {
+  } catch (e) {
     $('#hero-text').textContent = 'Fikk ikke hentet statusen';
-    $('#hero-sub').textContent = 'Prøv igjen om litt, eller se reservesiden på GitHub.';
+    retryNote('Se reservesiden på GitHub hvis det varer.', () => render(), e, $('#hero-sub'));
   } finally { btn?.classList.remove('spin'); }
 }
 
