@@ -157,12 +157,13 @@ const unitText = (p) => (p.kind === 'bytes' ? 'GB' : p.kind === 'ms' ? 'million 
  * - Grenser der noe stopper (største D1-database, plassene i Access, kopien utenfor Cloudflare): alarm ved 70, 85 og
  *   95 % av bruken hittil (ikke anslaget). Månedskvotene får måneden i nøkkelen, så de starter på nytt hver måned.
  * - Det planen har med, der det over bare koster (R2-lagring, CPU-tid, kall, rader): én beskjed til orientering
- *   (tone calm) når bruken eller anslaget for måneden går over, med hva det ventes å koste i måneden. 1.1.2027 kom
+ *   (tone calm) når bruken eller anslaget for perioden går over, med hva det ventes å koste i perioden. 1.1.2027 kom
  *   R2-lagringen på 125 % som en alarm, selv om det bare kostet noen øre. Og én når anslaget passerer budsjettet.
  */
 export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null } = {}) {
   if (!sat) return [];
-  const month = new Date(now).toISOString().slice(0, 7);
+  // Kvotene telles i faktureringsperioden (src/usage.js billingPeriod): startdagen er med i nøkkelen
+  const month = sat.period?.start || new Date(now).toISOString().slice(0, 7);
   let c = null;
   try { c = usage ? costs(usage, { now, budget }) : null; } catch { c = null; }
   const costItem = (id) => c?.items?.find((x) => x.id === id);
@@ -179,8 +180,8 @@ export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null
       const price = `${String(p.price).replace('.', ',')} USD per ${unitText(p)}`;
       out.push({
         key: `quota:${i.id}:${period}:cost`, quota: { id: i.id, level: 1, per: i.per, share: Math.max(i.share, proj ?? 0), cost: true },
-        tone: 'calm', title: `${i.label}${what} er over det planen har med${extra != null ? `: ca. ${usd(extra)} ekstra i måneden` : ''}`,
-        note: `${i.share >= 1 ? `${i.per === 'month' ? 'Brukt hittil denne måneden' : 'Brukt nå'}: ${pct(i.share)}` : `Med farten de siste 7 dagene blir det ${pct(proj)} ved månedsslutt`} av det planen har med. Ingenting stopper: det over koster ${price}${extra != null ? `, ca. ${usd(extra)} (${nok(extra)}) denne måneden` : ''}. Til orientering, ikke en feil.`,
+        tone: 'calm', title: `${i.label}${what} er over det planen har med${extra != null ? `: ca. ${usd(extra)} ekstra i perioden` : ''}`,
+        note: `${i.share >= 1 ? `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)}` : `Med farten nå blir det ${pct(proj)} ved periodeslutt (anslag)`} av det planen har med. Ingenting stopper: det over koster ${price}${extra != null ? `, ca. ${usd(extra)} (${nok(extra)}) i perioden (anslag)` : ''}. Til orientering, ikke en feil.`,
         href: '#/avansert/kostnad', grace: 0,
       });
       continue;
@@ -190,14 +191,14 @@ export function quotaAlarms(sat, now = Date.now(), { usage = null, budget = null
     out.push({
       key: `quota:${i.id}:${period}:${Math.round(level * 100)}`, quota: { id: i.id, level, per: i.per, share: i.share },
       tone: level >= 0.95 ? 'bad' : 'warn', title: `${i.label}${what}: ${pct(i.share)} av grensen`,
-      note: `${i.per === 'month' ? 'Brukt hittil denne måneden' : 'Brukt nå'}: ${pct(i.share)} av grensen. Her stopper noe når grensen nås.${proj != null ? ` Med farten de siste 7 dagene blir det ${pct(proj)} ved månedsslutt.` : ''}`,
+      note: `${i.per === 'month' ? 'Brukt hittil i perioden' : 'Brukt nå'}: ${pct(i.share)} av grensen. Her stopper noe når grensen nås.${proj != null ? ` Med farten nå blir det ${pct(proj)} ved periodeslutt (anslag).` : ''}`,
       href: '#/avansert/kostnad', grace: 0,
     });
   }
   if (c?.budget?.over) {
     out.push({
       key: `quota:budget:${month}:cost`, quota: { id: 'budget', level: 1, per: 'month', share: c.budget.share, cost: true },
-      tone: 'warn', title: `Kostnaden denne måneden ventes over budsjettet: ca. ${usd(c.projected)}`,
+      tone: 'warn', title: `Kostnaden for perioden ventes over budsjettet: ca. ${usd(c.projected)}`,
       note: `Budsjettet er ${usd(c.budget.amount)} i måneden (BUDGET_USD). Anslaget er ${usd(c.projected)} (${nok(c.projected)}) med planen. Se hva som koster i Kostnad.`,
       href: '#/avansert/kostnad', grace: 0,
     });
@@ -221,8 +222,10 @@ export function advance(prev, current, now = Date.now()) {
   }
   // Det som var sendt og nå er i orden igjen. Kvotene sier ikke fra når de går ned.
   const fixed = Object.entries(before).filter(([k, v]) => v.sent && !open[k] && !k.startsWith('quota:')).map(([k, v]) => ({ key: k, title: v.title }));
-  // Lagringskvoter som har gått godt under nivået, kan varsles igjen. Månedskvoter fra tidligere måneder ryddes bort.
-  const month = new Date(now).toISOString().slice(0, 7);
+  // Lagringskvoter som har gått godt under nivået, kan varsles igjen. Kvoter fra tidligere perioder ryddes bort: perioden
+  // i nøkkelen er startdagen (YYYY-MM-DD, eller YYYY-MM for kalendermåneden), og en periode er høyst 31 dager, så en nøkkel
+  // som startet for mer enn 31 dager siden, er fra en tidligere periode
+  const month = new Date(now - 31 * 864e5).toISOString().slice(0, 10);
   for (const k of Object.keys(sentQuota)) {
     const [, id, period, lvl] = k.split(':');
     // Nivåene som ble sendt før det som bare koster, fikk sin egen beskjed (cost), ryddes bort
