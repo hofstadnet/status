@@ -51,3 +51,17 @@ test('summen per måned, anslaget kappes av taket, og forrige måned for seg', (
 test('null når ingen melder KI-bruk', () => {
   assert.equal(aiCosts([rep('wx', []), { service: 'flights', report: null }]), null);
 });
+
+test('kreditten i måneden: brukt og anslag mot den, og anslaget først etter tre dager', () => {
+  const rows = [rep('wx', [{ id: 'vision', month: '2027-01', model: 'claude-sonnet-5-6', calls: 10, failed: 0, in_tok: 1e6, out_tok: 0, tokens: 0, cap: null }])];
+  const early = aiCosts(rows, Date.parse('2027-01-02T00:00:00Z'), { usd: 100 });
+  assert.equal(early.included.usd, 100);
+  assert.equal(early.included.share_used, 0.02);
+  assert.equal(early.included.sure, false);
+  assert.equal(early.included.share_projected, null);
+  const later = aiCosts(rows, Date.parse('2027-01-11T00:00:00Z'), { usd: 1 });
+  assert.equal(later.included.extra_used, 1);
+  assert.equal(later.included.extra_projected, 5.2);
+  assert.equal(aiCosts(rows, Date.parse('2027-01-11T00:00:00Z'), { usd: 'x' }).included, null);
+  assert.equal(aiCosts(rows, Date.parse('2027-01-11T00:00:00Z')).included, null);
+});

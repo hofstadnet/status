@@ -46,7 +46,16 @@ export function rowCost(r) {
  * Hele bildet for Avansert: denne og forrige måned per funksjon, summen i USD og kroner, og et anslag for hele måneden
  * (farten hittil i måneden). reports er lista fra store.reports(). Gir null når ingen tjeneste melder KI-bruk.
  */
-export function aiCosts(reports, now = Date.now()) {
+/**
+ * Kreditten som er med hver måned (app_kv 'ai_credit', JSON { usd, note }), for eksempel API-kreditten i et abonnement.
+ * Gir { usd } eller null når den ikke er satt eller er ugyldig. Beløpet står bare i databasen, ikke i koden.
+ */
+export function creditOf(v) {
+  const usd = Number(v?.usd);
+  return Number.isFinite(usd) && usd > 0 && usd <= 100000 ? { usd } : null;
+}
+
+export function aiCosts(reports, now = Date.now(), credit = null) {
   const month = monthOf(now), prev = prevMonth(month);
   const rows = [];
   for (const r of reports || []) {
@@ -70,7 +79,14 @@ export function aiCosts(reports, now = Date.now()) {
     return t + (x.cap != null && perCall ? Math.min(full, perCall * x.cap) : full);
   }, 0));
   const age = Math.floor((now - Date.parse(AI_PRICES.fetched)) / 864e5);
+  const c = creditOf(credit);
+  // Med kreditt: brukt og anslag mot det som er med, og hva som kommer i tillegg over det (som Cloudflare mot planen).
+  // Anslaget regnes sikkert først etter tre dager; før det bare brukt.
+  const sure = gone * len >= 3;
+  const inc = c ? { usd: c.usd, share_used: round4(used / c.usd), share_projected: sure ? round4(projected / c.usd) : null,
+    extra_used: round4(Math.max(0, used - c.usd)), extra_projected: sure ? round4(Math.max(0, projected - c.usd)) : null, sure } : null;
   return {
+    included: inc,
     estimate: true, month, prev_month: prev, currency: AI_PRICES.currency, nok: CF.nok,
     used, projected, prev_used: sum(prev),
     // Taket i tjenestene: hva det koster når alle kall i måneden er brukt, regnet med snittprisen per kall
